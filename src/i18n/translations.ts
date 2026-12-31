@@ -68,6 +68,37 @@ export interface Translations {
   editWorkerTitle: string;
   shareReceipt: string;
   ocrComingSoon: string;
+  tabKeypad: string;
+  tabScanScreen: string;
+  ocrTakePhoto: string;
+  ocrPickImage: string;
+  ocrLiveCamera: string;
+  ocrCapture: string;
+  ocrCancelCamera: string;
+  ocrCameraError: string;
+  ocrTrimTitle: string;
+  ocrTopTrim: string;
+  ocrBottomTrim: string;
+  ocrRescan: string;
+  ocrScanning: string;
+  ocrLoadingEngine: string;
+  ocrDetectedTitle: (count: number) => string;
+  ocrLatestOnly: string;
+  ocrDuplicateBadge: string;
+  ocrOlderDateBadge: string;
+  ocrAddMissing: string;
+  ocrAddMissingPlaceholder: string;
+  ocrAddSelectedBtn: (count: number, formatted: string, amount: number, currency: string) => string;
+  ocrNoResultsTitle: string;
+  ocrNoResultsTip: string;
+  ocrRetake: string;
+  ocrOfflineTitle: string;
+  ocrPrepareOffline: string;
+  ocrPreparingOffline: string;
+  ocrOfflineReady: string;
+  ocrOfflineHint: string;
+  ocrScanError: string;
+  sessionsBatchAddedToast: (phoneId: string, name: string, count: number, formatted: string) => string;
   timerSinceCheck: string;
   totalLabel: string;
   hoursLabel: string;
@@ -208,6 +239,39 @@ export const translations: Record<Language, Translations> = {
     editWorkerTitle: 'تعديل بيانات العامل',
     shareReceipt: 'مشاركة إيصال',
     ocrComingSoon: 'مسح الشاشة (قريباً)',
+    tabKeypad: 'لوحة الأرقام',
+    tabScanScreen: 'مسح الشاشة',
+    ocrTakePhoto: 'تصوير الشاشة',
+    ocrPickImage: 'اختيار صورة',
+    ocrLiveCamera: 'كاميرا مباشرة',
+    ocrCapture: 'التقاط',
+    ocrCancelCamera: 'إغلاق الكاميرا',
+    ocrCameraError: 'تعذر فتح الكاميرا — استخدم "تصوير الشاشة"',
+    ocrTrimTitle: 'قص أعلى / أسفل الصورة',
+    ocrTopTrim: 'أعلى',
+    ocrBottomTrim: 'أسفل',
+    ocrRescan: 'إعادة المسح',
+    ocrScanning: 'جاري قراءة الجلسات...',
+    ocrLoadingEngine: 'جاري تحميل محرك القراءة...',
+    ocrDetectedTitle: (count) => `تم العثور على ${count} جلسات`,
+    ocrLatestOnly: 'اليوم / الأحدث فقط',
+    ocrDuplicateBadge: 'مكرر',
+    ocrOlderDateBadge: 'يوم سابق',
+    ocrAddMissing: 'إضافة جلسة ناقصة',
+    ocrAddMissingPlaceholder: 'الدقائق (1-120)',
+    ocrAddSelectedBtn: (count, formatted, amount, currency) =>
+      `إضافة ${count} جلسات (+${formatted} · +${amount} ${currency})`,
+    ocrNoResultsTitle: 'لم يتم العثور على جلسات واضحة',
+    ocrNoResultsTip: 'أمِل الهاتف قليلاً لتقليل الانعكاس واقترب أكثر من مربعات الوقت.',
+    ocrRetake: 'إعادة التصوير',
+    ocrOfflineTitle: 'مسح الشاشة بدون إنترنت (OCR)',
+    ocrPrepareOffline: 'تجهيز للعمل بدون نت',
+    ocrPreparingOffline: 'جاري التحميل...',
+    ocrOfflineReady: 'جاهز للعمل بدون إنترنت ✓',
+    ocrOfflineHint: 'قم بالتجهيز مرة واحدة على الواي فاي قبل النزول للمزرعة.',
+    ocrScanError: 'حدث خطأ أثناء قراءة الصورة — حاول مرة أخرى',
+    sessionsBatchAddedToast: (phoneId, name, count, formatted) =>
+      `${phoneId} — ${name} (+${count} جلسات · ${formatted})`,
     timerSinceCheck: 'منذ آخر فحص',
     totalLabel: 'الإجمالي',
     hoursLabel: 'الساعات',
@@ -343,6 +407,39 @@ export const translations: Record<Language, Translations> = {
     editWorkerTitle: 'Edit Worker',
     shareReceipt: 'Share Receipt',
     ocrComingSoon: 'Scan Screen (Soon)',
+    tabKeypad: 'Keypad',
+    tabScanScreen: 'Scan Screen',
+    ocrTakePhoto: 'Take Photo',
+    ocrPickImage: 'Pick Image',
+    ocrLiveCamera: 'Live Camera',
+    ocrCapture: 'Capture',
+    ocrCancelCamera: 'Close Camera',
+    ocrCameraError: 'Camera unavailable — use "Take Photo" instead',
+    ocrTrimTitle: 'Trim Top / Bottom',
+    ocrTopTrim: 'Top',
+    ocrBottomTrim: 'Bottom',
+    ocrRescan: 'Re-scan',
+    ocrScanning: 'Reading sessions...',
+    ocrLoadingEngine: 'Loading OCR engine...',
+    ocrDetectedTitle: (count) => `Found ${count} sessions`,
+    ocrLatestOnly: 'Latest / Today only',
+    ocrDuplicateBadge: 'Duplicate',
+    ocrOlderDateBadge: 'Older date',
+    ocrAddMissing: 'Add missing',
+    ocrAddMissingPlaceholder: 'Minutes (1-120)',
+    ocrAddSelectedBtn: (count, formatted, amount, currency) =>
+      `Add ${count} sessions (+${formatted} · +${amount} ${currency})`,
+    ocrNoResultsTitle: 'No clear sessions detected',
+    ocrNoResultsTip: 'Tilt slightly to reduce screen glare and frame the session tiles closer.',
+    ocrRetake: 'Retake Photo',
+    ocrOfflineTitle: 'Offline Screen OCR',
+    ocrPrepareOffline: 'Prepare Offline OCR',
+    ocrPreparingOffline: 'Downloading...',
+    ocrOfflineReady: 'Offline OCR Ready ✓',
+    ocrOfflineHint: 'Download once on Wi-Fi before heading offline.',
+    ocrScanError: 'Could not scan image — please try again',
+    sessionsBatchAddedToast: (phoneId, name, count, formatted) =>
+      `${phoneId} — ${name} (+${count} sessions · ${formatted})`,
     timerSinceCheck: 'Since last check',
     totalLabel: 'Total',
     hoursLabel: 'Hours',

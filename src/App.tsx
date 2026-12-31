@@ -8,6 +8,7 @@ import { TopHeader } from './components/TopHeader';
 import { UndoToast, type ToastMessage } from './components/UndoToast';
 import { WorkerDetailSheet } from './components/WorkerDetailSheet';
 import { WorkerGrid } from './components/WorkerGrid';
+import type { DetectedSession } from './features/ocr/types';
 import { useI18n } from './i18n/translations';
 import {
   createDefaultSettings,
@@ -246,6 +247,65 @@ export function App() {
               ? {
                   ...w,
                   sessions: w.sessions.filter((sess) => sess.id !== entry.id),
+                  lastCheckedAt: prevLastChecked,
+                  lastLoggedRound: prevLastLoggedRound,
+                }
+              : w,
+          ),
+        }));
+      },
+    );
+  }
+
+  function handleAddSessionsBatch(workerId: string, detected: DetectedSession[]) {
+    if (!activeSheet || detected.length === 0) return;
+    const worker = activeSheet.workers.find((w) => w.id === workerId);
+    if (!worker) return;
+
+    const timestamp = Date.now();
+    const prevLastChecked = worker.lastCheckedAt;
+    const prevLastLoggedRound = worker.lastLoggedRound;
+    const newEntries: SessionEntry[] = detected.map((d, idx) => ({
+      id: generateId('sess'),
+      minutes: d.minutes,
+      recordedAt: timestamp + idx,
+      round: activeSheet.currentRound,
+      source: 'ocr',
+      appTimestampLabel: d.appTimestampLabel,
+    }));
+    const addedIds = new Set(newEntries.map((e) => e.id));
+    const totalAddedMins = newEntries.reduce((acc, e) => acc + e.minutes, 0);
+
+    mutateActiveSheet((s) => ({
+      ...s,
+      workers: s.workers.map((w) =>
+        w.id === workerId
+          ? {
+              ...w,
+              sessions: [...w.sessions, ...newEntries],
+              lastCheckedAt: timestamp,
+              lastLoggedRound: s.currentRound,
+            }
+          : w,
+      ),
+    }));
+
+    setNow(timestamp);
+    showToast(
+      t.sessionsBatchAddedToast(
+        worker.phoneId,
+        worker.name,
+        newEntries.length,
+        formatMinutesLocalized(totalAddedMins, settings.language),
+      ),
+      () => {
+        mutateActiveSheet((s) => ({
+          ...s,
+          workers: s.workers.map((w) =>
+            w.id === workerId
+              ? {
+                  ...w,
+                  sessions: w.sessions.filter((sess) => !addedIds.has(sess.id)),
                   lastCheckedAt: prevLastChecked,
                   lastLoggedRound: prevLastLoggedRound,
                 }
@@ -529,6 +589,7 @@ export function App() {
         t={t}
         onClose={() => setActiveWorkerId(null)}
         onAddSession={handleAddSession}
+        onAddSessionsBatch={handleAddSessionsBatch}
         onUpdateSession={handleUpdateSession}
         onDeleteSession={handleDeleteSession}
         onUpdateNotes={handleUpdateNotes}

@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import type { SessionEntry } from '../../../types/models';
+import {
+  extractSessionsFromOcr,
+  parseCaptionLine,
+  parseDurationToken,
+  type OcrToken,
+} from '../parser';
+
+function tok(text: string, x0: number, y0: number, x1: number, y1: number, confidence = 92): OcrToken {
+  return { text, confidence, bbox: { x0, y0, x1, y1 } };
+}
+
+describe('OCR parser', () => {
+  it('parses valid Minute Data duration tokens and fixes safe OCR noise', () => {
+    expect(parseDurationToken('2h')?.minutes).toBe(120);
+    expect(parseDurationToken('1h')?.minutes).toBe(60);
+    expect(parseDurationToken('1h 28m')?.minutes).toBe(88);
+    expect(parseDurationToken('1h28m')?.minutes).toBe(88);
+    expect(parseDurationToken('1h 3m')?.minutes).toBe(63);
+    expect(parseDurationToken('54m')?.minutes).toBe(54);
+    expect(parseDurationToken('1m')?.minutes).toBe(1);
+    expect(parseDurationToken('120m')?.minutes).toBe(120);
+
+    // Safe OCR confusions
+    expect(parseDurationToken('lh 41m')?.minutes).toBe(101);
+    expect(parseDurationToken('5Om')?.minutes).toBe(50);
+    expect(parseDurationToken('1h O3m')?.minutes).toBe(63);
+    expect(parseDurationToken('54rn')?.minutes).toBe(54);
+  });
+
+  it('rejects clock times, plain numbers, headers, and out-of-range durations', () => {
+    expect(parseDurationToken('9:09 AM')).toBeNull();
+    expect(parseDurationToken('910')).toBeNull();
+    expect(parseDurationToken('208')).toBeNull();
+    expect(parseDurationToken('1h 65m')).toBeNull();
+    expect(parseDurationToken('3h')).toBeNull();
+    expect(parseDurationToken('0m')).toBeNull();
+    expect(parseDurationToken('121m')).toBeNull();
+    expect(parseDurationToken('M.')).toBeNull();
+    expect(parseDurationToken('Accepted')).toBeNull();
+  });
+
+  it('parses Minute Data caption lines', () => {
+    expect(parseCaptionLine('Will retry')).toEqual({
+      label: 'Will retry',
+      dateGroup: 'Will retry',
+      isWillRetry: true,
+    });
+    expect(parseCaptionLine('will  retry')).toEqual({
+      label: 'Will retry',
+      dateGroup: 'Will retry',
+      isWillRetry: true,
+    });
+    expect(parseCaptionLine('Dec 23 · 9:09 AM')).toEqual({
+      label: 'Dec 23 · 9:09 AM',
+      dateGroup: 'Dec 23',
+      isWillRetry: false,
+    });
+    expect(parseCaptionLine('Dec 21 - 8:17 AM')).toEqual({
+      label: 'Dec 21 · 8:17 AM',
+      dateGroup: 'Dec 21',
+      isWillRetry: false,
+    });
+    expect(parseCaptionLine('All sessions')).toBeNull();
+    expect(parseCaptionLine('Not uploaded')).toBeNull();
+  });
+
+  it('extracts 3-column grid sessions, ignores header above All sessions, pairs captions, and merges passes', () => {
+    const imgSize = { width: 1000, height: 1000 };
+
+    const pass1Lines: OcrToken[] = [
+      // Header stats above "All sessions" — should be ignored
+      tok('Accepted 910', 100, 120, 300, 150),
+      tok('1h 15m', 100, 180, 200, 210), // bogus token above header
+      tok('All sessions', 60, 250, 280, 280),
+
+      // Row 1 captions
+      tok('Will retry', 70, 460, 230, 485),
+      tok('Will retry', 410, 460, 570, 485),
+      tok('Dec 23 · 9:09 AM', 710, 460, 920, 485),
+
+      // Row 2 captions (older date Dec 22)
+      tok('Dec 22 · 8:50 AM', 70, 680, 280, 705),
+    ];
+
+    const pass1Words: OcrToken[] = [
+      // Row 1 durations (note tile 2 split into "1h" + "28m")
+      tok('2h', 90, 400, 140, 430, 95),
+      tok('1h', 410, 400, 450, 430, 90),
+      tok('28m', 458, 400, 520, 430, 93),
+      tok('50m', 740, 400, 810, 430, 88),
+
+      // Row 2 duration
+      tok('53m', 90, 620, 160, 650, 91),
+    ];
+
+    // Pass 2 detects tile 3 slightly higher confidence, and overlaps tile 2 with partial "28m"
+    const pass2Words: OcrToken[] = [
+      tok('28m', 460, 402, 522, 432, 97), // should NOT override "1h 28m"
+      tok('50m', 742, 401, 812, 431, 96),
+    ];
+
+    const existing: SessionEntry[] = [
+      {
+        id: 's1',
+        minutes: 50,
+        recordedAt: 1,
+        round: 1,
+        source: 'ocr',
+        appTimestampLabel: 'Dec 23 · 9:09 AM',
+      },
+    ];
+
+    const sessions = extractSessionsFromOcr(
+      [
+        { words: pass1Words, lines: pass1Lines },
+        { words: pass2Words, lines: [] },
+      ],
+      imgSize,
+      existing,
+    );
+
+    expect(sessions.map((s) => s.minutes)).toEqual([120, 88, 50, 53]);
+    expect(sessions.map((s) => s.appTimestampLabel)).toEqual([
+      'Will retry',
+      'Will retry',
+      'Dec 23 · 9:09 AM',
+      'Dec 22 · 8:50 AM',
+    ]);
+    // Duplicate flag only on exact dated match (not generic "Will retry")
+    expect(sessions.map((s) => s.isDuplicate)).toEqual([false, false, true, false]);
+    // Latest date flag: Will retry + Dec 23 are latest; Dec 22 is older
+    expect(sessions.map((s) => s.isLatestDate)).toEqual([true, true, true, false]);
+  });
+});

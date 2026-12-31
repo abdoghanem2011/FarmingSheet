@@ -1,24 +1,42 @@
 import type { WorkerRecord } from '../../types/models';
 
-export interface DetectedSession {
-  minutes: number;
-  appTimestampLabel?: string;
-  confidence?: number;
+export interface OcrBBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
-export interface OcrScanResult {
+export interface DetectedSession {
+  id: string;
+  minutes: number;
+  rawText: string;
+  appTimestampLabel?: string;
+  dateGroup?: string;
+  confidence?: number;
+  bbox?: OcrBBox;
+  isDuplicate?: boolean;
+  isLatestDate?: boolean;
+}
+
+export interface OcrProgress {
+  status: string;
+  progress: number;
+}
+
+export interface OcrScanOutput {
   sessions: DetectedSession[];
-  rawText?: string;
-  capturedAt: number;
+  previewUrl: string;
+  imageWidth: number;
+  imageHeight: number;
+  durationMs: number;
 }
 
 /**
- * Extension point for v2 "Scan Today's Recordings" OCR support.
- * Implementations can plug directly into WorkerDetailSheet's `ocrSlot`
- * without refactoring storage, calculations, or sheet export logic.
+ * Extension point for OCR scanning plugins inside WorkerDetailSheet.
  */
 export interface OcrScannerPlugin {
   id: string;
   label: { ar: string; en: string };
-  scanSessions(image: Blob, worker: WorkerRecord): Promise<OcrScanResult>;
+  scanSessions(image: Blob, worker: WorkerRecord): Promise<OcrScanOutput>;
 }

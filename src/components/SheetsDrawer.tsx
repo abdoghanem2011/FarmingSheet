@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  Camera,
   Check,
   Download,
   FilePlus2,
@@ -9,6 +10,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { isOcrEngineWarmed, warmUpOcrEngine } from '../features/ocr/tesseractEngine';
 import type { Translations } from '../i18n/translations';
 import type { RosterEntry, Sheet } from '../types/models';
 import { formatHours, getSheetTotals, getTodayIsoDate } from '../utils/calculations';
@@ -51,6 +53,9 @@ export function SheetsDrawer({
   const [date, setDate] = useState(getTodayIsoDate());
   const [rate, setRate] = useState(String(activeSheet.hourlyRate));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [ocrReady, setOcrReady] = useState(() => isOcrEngineWarmed());
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
@@ -299,6 +304,56 @@ export function SheetsDrawer({
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Offline OCR Preparation */}
+              <div className="border-t border-slate-100 pt-4">
+                <div className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-slate-600">
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>{t.ocrOfflineTitle}</span>
+                </div>
+                <p className="mb-2 text-[11px] font-medium text-slate-500">{t.ocrOfflineHint}</p>
+                {ocrReady ? (
+                  <div className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-extrabold text-emerald-800">
+                    <Check className="h-4 w-4" />
+                    <span>{t.ocrOfflineReady}</span>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={ocrLoading}
+                      onClick={async () => {
+                        setOcrLoading(true);
+                        setOcrProgress(0.05);
+                        try {
+                          await warmUpOcrEngine((p) => setOcrProgress(p.progress));
+                          setOcrReady(true);
+                        } catch {
+                          onNotify(t.ocrScanError);
+                        } finally {
+                          setOcrLoading(false);
+                        }
+                      }}
+                      className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-white text-xs font-extrabold text-emerald-700 transition active:scale-95 disabled:opacity-60"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>
+                        {ocrLoading
+                          ? `${t.ocrPreparingOffline} ${Math.round(ocrProgress * 100)}%`
+                          : t.ocrPrepareOffline}
+                      </span>
+                    </button>
+                    {ocrLoading && (
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-emerald-100">
+                        <div
+                          className="h-full rounded-full bg-emerald-600 transition-all"
+                          style={{ width: `${Math.max(8, Math.round(ocrProgress * 100))}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Handoff / Backup */}
