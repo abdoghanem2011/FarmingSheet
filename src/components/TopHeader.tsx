@@ -110,6 +110,19 @@ export function TopHeader({
             </span>
           </button>
         </div>
+
+        {totals.paidCount > 0 && (
+          <div className="mx-auto max-w-3xl border-t border-emerald-700/60 px-3 py-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
+              <span className="text-emerald-200">
+                {t.paidAmountLabel}: {totals.paidAmount} {t.currency} ({totals.paidCount}/{totals.workerCount})
+              </span>
+              <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-amber-200">
+                {t.unpaidAmountLabel}: {totals.remainingAmount} {t.currency}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </header>
   );

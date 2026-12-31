@@ -106,4 +106,28 @@ describe('exportExcel', () => {
     // Sorted by amount desc -> 2086 (137m) comes first
     expect(ws.getRow(2).getCell(1).value).toBe('السيد');
   });
+
+  it('preserves exact insertion order when sortBy is inserted', async () => {
+    const config: ExportConfig = {
+      columns: {
+        phoneId: true,
+        name: true,
+        sessions: false,
+        totalMinutes: false,
+        hours: true,
+        amount: true,
+        notes: false,
+        paid: false,
+      },
+      includeTotals: false,
+      language: 'en',
+      sortBy: 'inserted',
+    };
+
+    const wb = await buildExcelWorkbook(sampleSheet, config);
+    const ws = wb.worksheets[0];
+    // sampleSheet.workers has 2086 first, then 936
+    expect(ws.getRow(2).getCell(1).value).toBe(2086);
+    expect(ws.getRow(3).getCell(1).value).toBe(936);
+  });
 });

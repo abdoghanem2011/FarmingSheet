@@ -1,4 +1,4 @@
-import { Banknote, Clock, Hash } from 'lucide-react';
+import { Banknote, Clock, Hash, ListOrdered } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { SortMode } from '../types/models';
 import { getPrefixAccentClasses, type SheetTotals } from '../utils/calculations';
@@ -10,6 +10,8 @@ interface FilterBarProps {
   onSelectGroup: (group: string) => void;
   sortMode: SortMode;
   onChangeSortMode: (mode: SortMode) => void;
+  unpaidOnly: boolean;
+  onToggleUnpaidOnly: () => void;
   totals: SheetTotals;
   t: Translations;
 }
@@ -21,61 +23,112 @@ export function FilterBar({
   onSelectGroup,
   sortMode,
   onChangeSortMode,
+  unpaidOnly,
+  onToggleUnpaidOnly,
   totals,
   t,
 }: FilterBarProps) {
+  const unpaidCount = totals.workerCount - totals.paidCount;
+
   return (
     <div className="border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto max-w-3xl space-y-2 px-3 py-2.5">
         {/* Sort / Mode Toggle Row */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
           <button
             type="button"
             onClick={() => onChangeSortMode('phoneId')}
-            className={`flex h-9 items-center justify-center gap-1 rounded-lg text-xs font-bold transition ${
+            className={`flex h-9 items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-bold transition sm:text-xs ${
               sortMode === 'phoneId'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Hash className="h-3.5 w-3.5" />
-            <span>{t.sortById}</span>
+            <Hash className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.sortById}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeSortMode('inserted')}
+            className={`flex h-9 items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-bold transition sm:text-xs ${
+              sortMode === 'inserted'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ListOrdered className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.sortByInserted}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeSortMode('waiting')}
-            className={`flex h-9 items-center justify-center gap-1 rounded-lg text-xs font-bold transition ${
+            className={`flex h-9 items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-bold transition sm:text-xs ${
               sortMode === 'waiting'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Clock className="h-3.5 w-3.5" />
-            <span>{t.sortByWaiting}</span>
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.sortByWaiting}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeSortMode('payout')}
-            className={`flex h-9 items-center justify-center gap-1 rounded-lg text-xs font-bold transition ${
+            className={`flex h-9 items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-bold transition sm:text-xs ${
               sortMode === 'payout'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Banknote className="h-3.5 w-3.5" />
-            <span>{t.payoutMode}</span>
+            <Banknote className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.payoutMode}</span>
           </button>
         </div>
 
-        {/* Payout Summary Banner when in payout mode */}
+        {/* Payout Summary Breakdown & Unpaid Filter when in payout mode */}
         {sortMode === 'payout' && totalWorkers > 0 && (
-          <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 tabular-nums">
-            <span>{t.paidSummary(totals.paidCount, totals.workerCount, totals.remainingAmount, t.currency)}</span>
-            <span className="text-emerald-700">
-              {totals.paidAmount}/{totals.totalAmount} {t.currency}
-            </span>
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center tabular-nums">
+                <div className="text-[11px] font-bold text-emerald-700">
+                  {t.paidAmountLabel} ({totals.paidCount}/{totals.workerCount})
+                </div>
+                <div className="text-base font-black text-emerald-900">
+                  {totals.paidAmount} <span className="text-xs font-bold">{t.currency}</span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center tabular-nums">
+                <div className="text-[11px] font-bold text-amber-800">
+                  {t.unpaidAmountLabel} ({unpaidCount})
+                </div>
+                <div className="text-base font-black text-amber-900">
+                  {totals.remainingAmount} <span className="text-xs font-bold">{t.currency}</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleUnpaidOnly}
+              className={`flex h-9 w-full items-center justify-center gap-2 rounded-xl border text-xs font-extrabold transition active:scale-[0.99] ${
+                unpaidOnly
+                  ? 'border-amber-600 bg-amber-500 text-white shadow-sm'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <span>{t.unpaidOnly}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
+                  unpaidOnly ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {unpaidCount}
+              </span>
+            </button>
           </div>
         )}
 

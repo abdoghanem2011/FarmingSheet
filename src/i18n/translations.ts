@@ -15,8 +15,13 @@ export interface Translations {
   exportBtn: string;
   addWorker: string;
   sortById: string;
+  sortByInserted: string;
   sortByWaiting: string;
   payoutMode: string;
+  paidAmountLabel: string;
+  unpaidAmountLabel: string;
+  unpaidOnly: string;
+  allPaidDone: string;
   activeSection: string;
   loggedInRound: string;
   noWorkersTitle: string;
@@ -86,6 +91,7 @@ export interface Translations {
   exportLanguage: string;
   exportSortBy: string;
   sortOptionPhoneId: string;
+  sortOptionInserted: string;
   sortOptionName: string;
   sortOptionAmount: string;
   exportExcelBtn: string;
@@ -150,8 +156,13 @@ export const translations: Record<Language, Translations> = {
     exportBtn: 'تصدير',
     addWorker: 'إضافة عامل',
     sortById: 'بالرقم',
-    sortByWaiting: 'الأكثر انتظاراً',
+    sortByInserted: 'الإدخال',
+    sortByWaiting: 'الانتظار',
     payoutMode: 'الدفع',
+    paidAmountLabel: 'المدفوع',
+    unpaidAmountLabel: 'المتبقي',
+    unpaidOnly: 'غير المدفوع فقط',
+    allPaidDone: 'تم الدفع لجميع العمال 🎉',
     activeSection: 'لم يُسجَّل بعد',
     loggedInRound: 'تم تسجيلهم في الجولة',
     noWorkersTitle: 'لا يوجد عمال في هذا الشيت بعد',
@@ -219,6 +230,7 @@ export const translations: Record<Language, Translations> = {
     exportLanguage: 'لغة التصدير',
     exportSortBy: 'الترتيب حسب',
     sortOptionPhoneId: 'رقم الهاتف',
+    sortOptionInserted: 'ترتيب الإدخال',
     sortOptionName: 'الاسم',
     sortOptionAmount: 'الحساب',
     exportExcelBtn: 'تصدير Excel',
@@ -279,8 +291,13 @@ export const translations: Record<Language, Translations> = {
     exportBtn: 'Export',
     addWorker: 'Add Worker',
     sortById: 'By ID',
+    sortByInserted: 'Order',
     sortByWaiting: 'Waiting',
     payoutMode: 'Payout',
+    paidAmountLabel: 'Paid',
+    unpaidAmountLabel: 'Unpaid',
+    unpaidOnly: 'Unpaid only',
+    allPaidDone: 'All workers have been paid 🎉',
     activeSection: 'Not logged yet',
     loggedInRound: 'Logged in Round',
     noWorkersTitle: 'No workers in this sheet yet',
@@ -348,6 +365,7 @@ export const translations: Record<Language, Translations> = {
     exportLanguage: 'Export Language',
     exportSortBy: 'Sort By',
     sortOptionPhoneId: 'Phone ID',
+    sortOptionInserted: 'Insert Order',
     sortOptionName: 'Name',
     sortOptionAmount: 'Amount',
     exportExcelBtn: 'Export Excel',

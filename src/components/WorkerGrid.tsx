@@ -18,6 +18,7 @@ interface WorkerGridProps {
   currentRound: number;
   sortMode: SortMode;
   selectedGroup: string;
+  unpaidOnly?: boolean;
   now: number;
   lang: Language;
   t: Translations;
@@ -34,6 +35,7 @@ export function WorkerGrid({
   currentRound,
   sortMode,
   selectedGroup,
+  unpaidOnly = false,
   now,
   lang,
   t,
@@ -59,6 +61,13 @@ export function WorkerGrid({
       } else {
         active.push(w);
       }
+    }
+
+    if (sortMode === 'inserted') {
+      return {
+        activeWorkers: active,
+        loggedWorkers: logged,
+      };
     }
 
     if (sortMode === 'waiting') {
@@ -113,6 +122,22 @@ export function WorkerGrid({
   }
 
   if (workers.length === 0) {
+    if (sortMode === 'payout' && unpaidOnly && totalSheetWorkers > 0) {
+      return (
+        <div className="mx-auto flex max-w-md flex-col items-center justify-center px-6 py-14 text-center">
+          <CheckCircle2 className="mb-2 h-10 w-10 text-emerald-600" />
+          <p className="text-sm font-extrabold text-emerald-900">{t.allPaidDone}</p>
+          <button
+            type="button"
+            onClick={onResetFilter}
+            className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white"
+          >
+            {t.showAll}
+          </button>
+        </div>
+      );
+    }
+
     return (
       <div className="mx-auto flex max-w-md flex-col items-center justify-center px-6 py-14 text-center">
         <p className="text-sm font-bold text-slate-600">{t.noMatchesInFilter}</p>

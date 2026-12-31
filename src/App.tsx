@@ -44,6 +44,7 @@ export function App() {
 
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [sortMode, setSortMode] = useState<SortMode>('phoneId');
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [activeWorkerId, setActiveWorkerId] = useState<string | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -124,9 +125,15 @@ export function App() {
 
   const filteredWorkers = useMemo(() => {
     if (!activeSheet) return [];
-    if (selectedGroup === 'all') return activeSheet.workers;
-    return activeSheet.workers.filter((w) => getPhoneIdPrefixGroup(w.phoneId) === selectedGroup);
-  }, [activeSheet, selectedGroup]);
+    let list =
+      selectedGroup === 'all'
+        ? activeSheet.workers
+        : activeSheet.workers.filter((w) => getPhoneIdPrefixGroup(w.phoneId) === selectedGroup);
+    if (sortMode === 'payout' && unpaidOnly) {
+      list = list.filter((w) => !w.isPaid);
+    }
+    return list;
+  }, [activeSheet, selectedGroup, sortMode, unpaidOnly]);
 
   const activeWorker = useMemo(() => {
     if (!activeSheet || !activeWorkerId) return null;
@@ -458,7 +465,12 @@ export function App() {
         selectedGroup={selectedGroup}
         onSelectGroup={setSelectedGroup}
         sortMode={sortMode}
-        onChangeSortMode={setSortMode}
+        onChangeSortMode={(mode) => {
+          setSortMode(mode);
+          if (mode !== 'payout') setUnpaidOnly(false);
+        }}
+        unpaidOnly={unpaidOnly}
+        onToggleUnpaidOnly={() => setUnpaidOnly((prev) => !prev)}
         totals={totals}
         t={t}
       />
@@ -471,13 +483,17 @@ export function App() {
           currentRound={activeSheet.currentRound}
           sortMode={sortMode}
           selectedGroup={selectedGroup}
+          unpaidOnly={unpaidOnly}
           now={now}
           lang={settings.language}
           t={t}
           onOpenWorker={(id) => setActiveWorkerId(id)}
           onTogglePaid={handleTogglePaid}
           onOpenAddWorker={() => setIsAddOpen(true)}
-          onResetFilter={() => setSelectedGroup('all')}
+          onResetFilter={() => {
+            setSelectedGroup('all');
+            setUnpaidOnly(false);
+          }}
         />
       </main>
 

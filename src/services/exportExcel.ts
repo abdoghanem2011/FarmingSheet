@@ -12,6 +12,9 @@ export function sortWorkersForExport(
   sortBy: ExportConfig['sortBy'],
   lang: ExportConfig['language'],
 ): WorkerRecord[] {
+  if (sortBy === 'inserted') {
+    return [...workers];
+  }
   if (sortBy === 'phoneId') {
     return sortWorkersByPhoneId(workers);
   }

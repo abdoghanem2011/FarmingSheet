@@ -52,7 +52,7 @@ export type ExportColumnKey =
   | 'notes'
   | 'paid';
 
-export type ExportSortBy = 'phoneId' | 'name' | 'amount';
+export type ExportSortBy = 'phoneId' | 'inserted' | 'name' | 'amount';
 
 export interface ExportConfig {
   columns: Record<ExportColumnKey, boolean>;
@@ -68,7 +68,7 @@ export interface AppSettings {
   lastExportConfig: ExportConfig;
 }
 
-export type SortMode = 'phoneId' | 'waiting' | 'payout';
+export type SortMode = 'phoneId' | 'inserted' | 'waiting' | 'payout';
 
 export const DEFAULT_EXPORT_CONFIG: ExportConfig = {
   columns: {

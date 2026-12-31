@@ -328,6 +328,7 @@ export function ExportModal({
                     className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-slate-800 outline-none"
                   >
                     <option value="phoneId">{t.sortOptionPhoneId}</option>
+                    <option value="inserted">{t.sortOptionInserted}</option>
                     <option value="name">{t.sortOptionName}</option>
                     <option value="amount">{t.sortOptionAmount}</option>
                   </select>
