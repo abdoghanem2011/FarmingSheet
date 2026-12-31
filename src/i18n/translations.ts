@@ -1,0 +1,405 @@
+import type { Language } from '../types/models';
+
+export interface Translations {
+  appName: string;
+  currency: string;
+  hoursUnit: string;
+  minutesUnit: string;
+  all: string;
+  other: string;
+  totalHours: string;
+  totalAmount: string;
+  workers: string;
+  round: string;
+  nextRound: string;
+  exportBtn: string;
+  addWorker: string;
+  sortById: string;
+  sortByWaiting: string;
+  payoutMode: string;
+  activeSection: string;
+  loggedInRound: string;
+  noWorkersTitle: string;
+  noWorkersSubtitle: string;
+  allLoggedInRound: string;
+  finished: string;
+  markFinished: string;
+  resumeWorker: string;
+  paid: string;
+  unpaid: string;
+  paidSummary: (paid: number, total: number, remaining: number, currency: string) => string;
+  sessionsCount: (count: number) => string;
+  minutesCount: (mins: number) => string;
+  hasNotes: string;
+  justNow: string;
+  // Quick add modal
+  quickAddTitle: string;
+  phoneIdLabel: string;
+  phoneIdPlaceholder: string;
+  workerNameLabel: string;
+  workerNamePlaceholder: string;
+  noteOptionalLabel: string;
+  notePlaceholder: string;
+  savedWorkersTitle: string;
+  saveAndAddNext: string;
+  saveAndClose: string;
+  cancel: string;
+  errPhoneIdRequired: string;
+  errDuplicatePhoneId: (name: string) => string;
+  errNameRequired: string;
+  // Worker detail sheet
+  addSession: string;
+  editSession: string;
+  saveChanges: string;
+  resetTimer: string;
+  resetTimerDone: string;
+  projectedTotal: string;
+  loggedSessionsTitle: string;
+  noSessionsYet: string;
+  notesLabel: string;
+  deleteSession: string;
+  deleteWorker: string;
+  deleteWorkerConfirm: (name: string) => string;
+  editWorkerTitle: string;
+  shareReceipt: string;
+  ocrComingSoon: string;
+  timerSinceCheck: string;
+  totalLabel: string;
+  hoursLabel: string;
+  amountLabel: string;
+  // Export modal
+  exportTitle: string;
+  presetsTitle: string;
+  presetPayout: string;
+  presetSimpleCash: string;
+  presetFull: string;
+  columnsTitle: string;
+  colPhoneId: string;
+  colName: string;
+  colSessions: string;
+  colTotalMinutes: string;
+  colHours: string;
+  colAmount: string;
+  colNotes: string;
+  colPaid: string;
+  includeTotals: string;
+  exportLanguage: string;
+  exportSortBy: string;
+  sortOptionPhoneId: string;
+  sortOptionName: string;
+  sortOptionAmount: string;
+  exportExcelBtn: string;
+  generateImageBtn: string;
+  generating: string;
+  shareBtn: string;
+  downloadPngBtn: string;
+  closePreview: string;
+  hourlyRateLabel: string;
+  excelHeaderTotalsHours: string;
+  excelHeaderTotalsAmount: string;
+  excelSummaryTitle: string;
+  // Sheets drawer
+  sheetsTitle: string;
+  newSheet: string;
+  createSheet: string;
+  sheetTitleLabel: string;
+  sheetTitlePlaceholder: string;
+  sheetDateLabel: string;
+  editCurrentSheet: string;
+  deleteSheet: string;
+  deleteSheetConfirm: (title: string) => string;
+  cannotDeleteLastSheet: string;
+  backupSection: string;
+  exportJsonBtn: string;
+  importJsonBtn: string;
+  importSuccess: string;
+  importFailed: string;
+  rosterSection: string;
+  noSavedRoster: string;
+  // Toasts
+  undo: string;
+  sessionAddedToast: (phoneId: string, name: string, formatted: string) => string;
+  sessionDeletedToast: (phoneId: string, formatted: string) => string;
+  workerAddedToast: (phoneId: string, name: string) => string;
+  nextRoundToast: (round: number) => string;
+  receiptTitle: string;
+  dateLabel: string;
+  saved: string;
+  done: string;
+  edit: string;
+  close: string;
+  confirm: string;
+  defaultSheetTitle: (date: string) => string;
+  noMatchesInFilter: string;
+  showAll: string;
+}
+
+export const translations: Record<Language, Translations> = {
+  ar: {
+    appName: 'شيت المزرعة',
+    currency: 'ج.م',
+    hoursUnit: 'س',
+    minutesUnit: 'د',
+    all: 'الكل',
+    other: 'أخرى',
+    totalHours: 'إجمالي الساعات',
+    totalAmount: 'إجمالي الحساب',
+    workers: 'العمال',
+    round: 'جولة',
+    nextRound: 'جولة جديدة',
+    exportBtn: 'تصدير',
+    addWorker: 'إضافة عامل',
+    sortById: 'بالرقم',
+    sortByWaiting: 'الأكثر انتظاراً',
+    payoutMode: 'الدفع',
+    activeSection: 'لم يُسجَّل بعد',
+    loggedInRound: 'تم تسجيلهم في الجولة',
+    noWorkersTitle: 'لا يوجد عمال في هذا الشيت بعد',
+    noWorkersSubtitle: 'ابدأ بإضافة رقم التليفون (ID) واسم العامل لتسجيل الوقت بسرعة.',
+    allLoggedInRound: 'تم تسجيل جميع العمال في هذه الجولة 🎉',
+    finished: 'انتهى',
+    markFinished: 'إنهاء العمل',
+    resumeWorker: 'استئناف',
+    paid: 'مدفوع',
+    unpaid: 'غير مدفوع',
+    paidSummary: (paid, total, remaining, currency) =>
+      `مدفوع ${paid}/${total} · المتبقي ${remaining} ${currency}`,
+    sessionsCount: (count) => (count === 0 ? 'بدون جلسات' : `${count} جلسات`),
+    minutesCount: (mins) => `${mins} د`,
+    hasNotes: 'يوجد ملاحظة',
+    justNow: 'الآن',
+    quickAddTitle: 'إضافة عامل جديد',
+    phoneIdLabel: 'رقم الهاتف (ID)',
+    phoneIdPlaceholder: 'مثال: 2086',
+    workerNameLabel: 'اسم العامل',
+    workerNamePlaceholder: 'اكتب الاسم أو اختر بالأسفل',
+    noteOptionalLabel: 'ملاحظة (اختياري)',
+    notePlaceholder: 'سلفة، عطل، ملاحظة...',
+    savedWorkersTitle: 'العمال المحفوظون',
+    saveAndAddNext: 'حفظ وإضافة التالي',
+    saveAndClose: 'حفظ وإغلاق',
+    cancel: 'إلغاء',
+    errPhoneIdRequired: 'يرجى إدخال رقم الهاتف (ID)',
+    errDuplicatePhoneId: (name) => `هذا الرقم مسجَّل بالفعل باسم: ${name}`,
+    errNameRequired: 'يرجى إدخال اسم العامل',
+    addSession: 'إضافة الجلسة',
+    editSession: 'تعديل الجلسة',
+    saveChanges: 'حفظ التعديل',
+    resetTimer: 'تصفير العداد فقط',
+    resetTimerDone: 'تم تصفير العداد',
+    projectedTotal: 'الإجمالي بعد الإضافة',
+    loggedSessionsTitle: 'الجلسات المسجلة',
+    noSessionsYet: 'لا توجد جلسات مسجلة بعد',
+    notesLabel: 'ملاحظات',
+    deleteSession: 'حذف الجلسة',
+    deleteWorker: 'حذف العامل',
+    deleteWorkerConfirm: (name) => `هل تريد حذف "${name}" وجميع جلساته؟`,
+    editWorkerTitle: 'تعديل بيانات العامل',
+    shareReceipt: 'مشاركة إيصال',
+    ocrComingSoon: 'مسح الشاشة (قريباً)',
+    timerSinceCheck: 'منذ آخر فحص',
+    totalLabel: 'الإجمالي',
+    hoursLabel: 'الساعات',
+    amountLabel: 'الحساب',
+    exportTitle: 'تصدير ومشاركة الشيت',
+    presetsTitle: 'قوالب سريعة',
+    presetPayout: 'ملخص الصرف',
+    presetSimpleCash: 'اسم ومبلغ فقط',
+    presetFull: 'الشيت الكامل',
+    columnsTitle: 'الأعمدة المطلوبة',
+    colPhoneId: 'رقم الهاتف (ID)',
+    colName: 'الاسم',
+    colSessions: 'تفاصيل الجلسات',
+    colTotalMinutes: 'مجموع الدقائق',
+    colHours: 'عدد الساعات',
+    colAmount: 'الحساب بالجنيه',
+    colNotes: 'الملاحظات',
+    colPaid: 'حالة الدفع',
+    includeTotals: 'تضمين الإجماليات',
+    exportLanguage: 'لغة التصدير',
+    exportSortBy: 'الترتيب حسب',
+    sortOptionPhoneId: 'رقم الهاتف',
+    sortOptionName: 'الاسم',
+    sortOptionAmount: 'الحساب',
+    exportExcelBtn: 'تصدير Excel',
+    generateImageBtn: 'إنشاء صورة',
+    generating: 'جاري الإنشاء...',
+    shareBtn: 'مشاركة',
+    downloadPngBtn: 'تحميل PNG',
+    closePreview: 'إغلاق المعاينة',
+    hourlyRateLabel: 'سعر الساعة',
+    excelHeaderTotalsHours: 'إجمالي عدد الساعات',
+    excelHeaderTotalsAmount: 'إجمالي حساب العمال',
+    excelSummaryTitle: 'ملخص الإجماليات',
+    sheetsTitle: 'الشيتات والإعدادات',
+    newSheet: 'شيت جديد',
+    createSheet: 'إنشاء الشيت',
+    sheetTitleLabel: 'اسم الشيت',
+    sheetTitlePlaceholder: 'مثال: يوم الخميس',
+    sheetDateLabel: 'التاريخ',
+    editCurrentSheet: 'تعديل الشيت الحالي',
+    deleteSheet: 'حذف الشيت',
+    deleteSheetConfirm: (title) => `هل تريد حذف شيت "${title}" نهائياً؟`,
+    cannotDeleteLastSheet: 'لا يمكن حذف آخر شيت',
+    backupSection: 'نقل البيانات / نسخة احتياطية',
+    exportJsonBtn: 'تصدير ملف JSON',
+    importJsonBtn: 'استيراد ملف JSON',
+    importSuccess: 'تم استيراد الشيت بنجاح',
+    importFailed: 'ملف غير صالح — فشل الاستيراد',
+    rosterSection: 'العمال المحفوظون',
+    noSavedRoster: 'لا توجد أسماء محفوظة بعد',
+    undo: 'تراجع',
+    sessionAddedToast: (phoneId, name, formatted) => `${phoneId} — ${name} (+${formatted})`,
+    sessionDeletedToast: (phoneId, formatted) => `تم حذف جلسة ${formatted} من ${phoneId}`,
+    workerAddedToast: (phoneId, name) => `تمت إضافة ${phoneId} — ${name}`,
+    nextRoundToast: (round) => `بدأت الجولة ${round}`,
+    receiptTitle: 'إيصال عمل',
+    dateLabel: 'التاريخ',
+    saved: 'تم الحفظ',
+    done: 'تم',
+    edit: 'تعديل',
+    close: 'إغلاق',
+    confirm: 'تأكيد',
+    defaultSheetTitle: (date) => `شيت ${date}`,
+    noMatchesInFilter: 'لا يوجد عمال في هذه المجموعة',
+    showAll: 'عرض الكل',
+  },
+  en: {
+    appName: 'FarmingSheet',
+    currency: 'EGP',
+    hoursUnit: 'h',
+    minutesUnit: 'm',
+    all: 'All',
+    other: 'Other',
+    totalHours: 'Total Hours',
+    totalAmount: 'Total Payout',
+    workers: 'Workers',
+    round: 'Round',
+    nextRound: 'Next Round',
+    exportBtn: 'Export',
+    addWorker: 'Add Worker',
+    sortById: 'By ID',
+    sortByWaiting: 'Waiting',
+    payoutMode: 'Payout',
+    activeSection: 'Not logged yet',
+    loggedInRound: 'Logged in Round',
+    noWorkersTitle: 'No workers in this sheet yet',
+    noWorkersSubtitle: 'Add each phone ID and worker name to start tracking minutes fast.',
+    allLoggedInRound: 'Everyone logged in this round 🎉',
+    finished: 'Finished',
+    markFinished: 'Finish Shift',
+    resumeWorker: 'Resume',
+    paid: 'Paid',
+    unpaid: 'Unpaid',
+    paidSummary: (paid, total, remaining, currency) =>
+      `Paid ${paid}/${total} · Remaining ${remaining} ${currency}`,
+    sessionsCount: (count) => (count === 0 ? 'No sessions' : `${count} sessions`),
+    minutesCount: (mins) => `${mins}m`,
+    hasNotes: 'Has note',
+    justNow: 'Now',
+    quickAddTitle: 'Add Worker',
+    phoneIdLabel: 'Phone ID',
+    phoneIdPlaceholder: 'e.g. 2086',
+    workerNameLabel: 'Worker Name',
+    workerNamePlaceholder: 'Type name or tap below',
+    noteOptionalLabel: 'Note (optional)',
+    notePlaceholder: 'Advance, phone issue, note...',
+    savedWorkersTitle: 'Saved Workers',
+    saveAndAddNext: 'Save & Add Next',
+    saveAndClose: 'Save & Close',
+    cancel: 'Cancel',
+    errPhoneIdRequired: 'Please enter a phone ID',
+    errDuplicatePhoneId: (name) => `This ID is already assigned to: ${name}`,
+    errNameRequired: 'Please enter a worker name',
+    addSession: 'Add Session',
+    editSession: 'Edit Session',
+    saveChanges: 'Save Changes',
+    resetTimer: 'Reset Timer Only',
+    resetTimerDone: 'Timer reset',
+    projectedTotal: 'New Total',
+    loggedSessionsTitle: 'Logged Sessions',
+    noSessionsYet: 'No sessions logged yet',
+    notesLabel: 'Notes',
+    deleteSession: 'Delete Session',
+    deleteWorker: 'Delete Worker',
+    deleteWorkerConfirm: (name) => `Delete "${name}" and all recorded sessions?`,
+    editWorkerTitle: 'Edit Worker',
+    shareReceipt: 'Share Receipt',
+    ocrComingSoon: 'Scan Screen (Soon)',
+    timerSinceCheck: 'Since last check',
+    totalLabel: 'Total',
+    hoursLabel: 'Hours',
+    amountLabel: 'Amount',
+    exportTitle: 'Export & Share Sheet',
+    presetsTitle: 'Quick Presets',
+    presetPayout: 'Payout Summary',
+    presetSimpleCash: 'Name & Amount',
+    presetFull: 'Full Sheet',
+    columnsTitle: 'Columns to Include',
+    colPhoneId: 'Phone ID',
+    colName: 'Name',
+    colSessions: 'Sessions Breakdown',
+    colTotalMinutes: 'Total Minutes',
+    colHours: 'Final Hours',
+    colAmount: 'Amount (EGP)',
+    colNotes: 'Notes',
+    colPaid: 'Paid Status',
+    includeTotals: 'Include Totals Summary',
+    exportLanguage: 'Export Language',
+    exportSortBy: 'Sort By',
+    sortOptionPhoneId: 'Phone ID',
+    sortOptionName: 'Name',
+    sortOptionAmount: 'Amount',
+    exportExcelBtn: 'Export Excel',
+    generateImageBtn: 'Generate Image',
+    generating: 'Generating...',
+    shareBtn: 'Share',
+    downloadPngBtn: 'Download PNG',
+    closePreview: 'Close Preview',
+    hourlyRateLabel: 'Hourly Rate',
+    excelHeaderTotalsHours: 'Total Hours',
+    excelHeaderTotalsAmount: 'Total Payout',
+    excelSummaryTitle: 'Totals Summary',
+    sheetsTitle: 'Sheets & Settings',
+    newSheet: 'New Sheet',
+    createSheet: 'Create Sheet',
+    sheetTitleLabel: 'Sheet Title',
+    sheetTitlePlaceholder: 'e.g. Thursday Shift',
+    sheetDateLabel: 'Date',
+    editCurrentSheet: 'Edit Current Sheet',
+    deleteSheet: 'Delete Sheet',
+    deleteSheetConfirm: (title) => `Permanently delete "${title}"?`,
+    cannotDeleteLastSheet: 'Cannot delete the last sheet',
+    backupSection: 'Phone Handoff / Backup',
+    exportJsonBtn: 'Export JSON File',
+    importJsonBtn: 'Import JSON File',
+    importSuccess: 'Sheet imported successfully',
+    importFailed: 'Invalid file — import failed',
+    rosterSection: 'Saved Roster',
+    noSavedRoster: 'No saved workers yet',
+    undo: 'Undo',
+    sessionAddedToast: (phoneId, name, formatted) => `${phoneId} — ${name} (+${formatted})`,
+    sessionDeletedToast: (phoneId, formatted) => `Removed ${formatted} from ${phoneId}`,
+    workerAddedToast: (phoneId, name) => `Added ${phoneId} — ${name}`,
+    nextRoundToast: (round) => `Started Round ${round}`,
+    receiptTitle: 'Work Receipt',
+    dateLabel: 'Date',
+    saved: 'Saved',
+    done: 'Done',
+    edit: 'Edit',
+    close: 'Close',
+    confirm: 'Confirm',
+    defaultSheetTitle: (date) => `Sheet ${date}`,
+    noMatchesInFilter: 'No workers in this group',
+    showAll: 'Show All',
+  },
+};
+
+export function useI18n(lang: Language) {
+  const isRtl = lang === 'ar';
+  return {
+    t: translations[lang],
+    isRtl,
+    dir: (isRtl ? 'rtl' : 'ltr') as 'rtl' | 'ltr',
+  };
+}
