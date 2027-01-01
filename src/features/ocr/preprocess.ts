@@ -1,11 +1,10 @@
-import type { DetectedSession } from './types';
+import type { DetectedSession, OcrBBox } from './types';
 
 export interface PreprocessOptions {
+  minWidth?: number;
   maxWidth?: number;
   topCropRatio?: number;
   bottomCropRatio?: number;
-  invert?: boolean;
-  binarize?: boolean;
 }
 
 export function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
@@ -24,10 +23,16 @@ export function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
+/**
+ * Crops and scales the input photo to an OCR-friendly width:
+ * - Upsizes small/low-res WhatsApp frames up to minWidth (1080px)
+ * - Caps large 12MP camera shots at maxWidth (1280px) to save mobile RAM
+ */
 export function renderCroppedSourceCanvas(
   img: HTMLImageElement,
-  opts: Pick<PreprocessOptions, 'maxWidth' | 'topCropRatio' | 'bottomCropRatio'> = {},
+  opts: PreprocessOptions = {},
 ): HTMLCanvasElement {
+  const minWidth = opts.minWidth ?? 1080;
   const maxWidth = opts.maxWidth ?? 1280;
   const topRatio = Math.max(0, Math.min(0.6, opts.topCropRatio ?? 0));
   const bottomRatio = Math.max(0, Math.min(0.6, opts.bottomCropRatio ?? 0));
@@ -37,7 +42,13 @@ export function renderCroppedSourceCanvas(
   const srcW = img.naturalWidth;
   const srcH = Math.max(1, Math.round(img.naturalHeight * (1 - topRatio - bottomRatio)));
 
-  const scale = srcW > maxWidth ? maxWidth / srcW : 1;
+  let scale = 1;
+  if (srcW > maxWidth) {
+    scale = maxWidth / srcW;
+  } else if (minWidth > 0 && srcW < minWidth) {
+    scale = minWidth / srcW;
+  }
+
   const dstW = Math.max(1, Math.round(srcW * scale));
   const dstH = Math.max(1, Math.round(srcH * scale));
 
@@ -47,86 +58,429 @@ export function renderCroppedSourceCanvas(
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, dstW, dstH);
   return canvas;
 }
 
 /**
- * Produces a high-contrast OCR-friendly canvas from a cropped source canvas.
- * Inverting dark-mode Minute Data screens turns white duration pills into crisp dark-on-light text.
+ * Fast O(W * H) separable sliding-window box blur on a Float32 grayscale buffer.
  */
-export function preprocessCanvas(
-  source: HTMLCanvasElement,
-  opts: Pick<PreprocessOptions, 'invert' | 'binarize'> = {},
-): HTMLCanvasElement {
-  const invert = opts.invert ?? true;
-  const binarize = opts.binarize ?? false;
+function boxBlurGray(src: Float32Array, w: number, h: number, radius: number): Float32Array {
+  const r = Math.max(1, Math.round(radius));
+  const horiz = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = source.width;
-  canvas.height = source.height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  // Horizontal pass
+  for (let y = 0; y < h; y++) {
+    const rowOffset = y * w;
+    let sum = 0;
+    let count = 0;
+    for (let x = 0; x <= Math.min(r, w - 1); x++) {
+      sum += src[rowOffset + x];
+      count++;
+    }
+    for (let x = 0; x < w; x++) {
+      horiz[rowOffset + x] = sum / count;
+      const right = x + r + 1;
+      if (right < w) {
+        sum += src[rowOffset + right];
+        count++;
+      }
+      const left = x - r;
+      if (left >= 0) {
+        sum -= src[rowOffset + left];
+        count--;
+      }
+    }
+  }
+
+  // Vertical pass
+  for (let x = 0; x < w; x++) {
+    let sum = 0;
+    let count = 0;
+    for (let y = 0; y <= Math.min(r, h - 1); y++) {
+      sum += horiz[y * w + x];
+      count++;
+    }
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = sum / count;
+      const bottom = y + r + 1;
+      if (bottom < h) {
+        sum += horiz[bottom * w + x];
+        count++;
+      }
+      const top = y - r;
+      if (top >= 0) {
+        sum -= horiz[top * w + x];
+        count--;
+      }
+    }
+  }
+
+  return out;
+}
+
+export interface BgDivResult {
+  bgDivCanvas: HTMLCanvasElement;
+  invGray: Float32Array;
+  width: number;
+  height: number;
+}
+
+/**
+ * Full-page Pass A preprocessing:
+ * Inverts dark-mode Minute Data screens and subtracts local background blur
+ * so captions ("Will retry", "Dec 23 · 9:09 AM") and off-screen-caption pills
+ * are crisp black-on-white regardless of uneven brightness or glare.
+ */
+export function preprocessBgDivCanvas(source: HTMLCanvasElement): BgDivResult {
+  const width = source.width;
+  const height = source.height;
+  const ctx = source.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-  ctx.drawImage(source, 0, 0);
-  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const data = imageData.data;
-  const pixelCount = canvas.width * canvas.height;
-  const grays = new Uint8Array(pixelCount);
-  const hist = new Uint32Array(256);
+  const srcData = ctx.getImageData(0, 0, width, height);
+  const data = srcData.data;
+  const count = width * height;
+  const invGray = new Float32Array(count);
 
-  for (let i = 0; i < pixelCount; i++) {
+  for (let i = 0; i < count; i++) {
     const p = i * 4;
-    const lum = Math.round(0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]);
-    const val = invert ? 255 - lum : lum;
-    grays[i] = val;
-    hist[val]++;
+    const lum = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+    invGray[i] = 255 - lum;
   }
 
-  // Percentile contrast stretch (2% low, 98% high)
-  const lowTarget = Math.floor(pixelCount * 0.02);
-  const highTarget = Math.floor(pixelCount * 0.98);
-  let cumulative = 0;
-  let low = 0;
-  let high = 255;
+  const radius = Math.max(5, Math.round(width / 105));
+  const bg = boxBlurGray(invGray, width, height, radius);
 
-  for (let i = 0; i < 256; i++) {
-    cumulative += hist[i];
-    if (cumulative >= lowTarget) {
-      low = i;
-      break;
-    }
-  }
-  cumulative = 0;
-  for (let i = 0; i < 256; i++) {
-    cumulative += hist[i];
-    if (cumulative >= highTarget) {
-      high = i;
-      break;
-    }
-  }
-  const range = Math.max(1, high - low);
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = width;
+  outCanvas.height = height;
+  const outCtx = outCanvas.getContext('2d');
+  if (!outCtx) throw new Error('Canvas 2D context unavailable');
+  const outImg = outCtx.createImageData(width, height);
+  const outData = outImg.data;
 
-  for (let i = 0; i < pixelCount; i++) {
-    let stretched = ((grays[i] - low) * 255) / range;
-    if (stretched < 0) stretched = 0;
-    else if (stretched > 255) stretched = 255;
-
-    let out = Math.round(stretched);
-    if (binarize) {
-      // After inversion, bright white glyphs on the phone screen become low values (dark text)
-      out = out < 115 ? 0 : 255;
-    }
+  for (let i = 0; i < count; i++) {
+    const diff = invGray[i] - bg[i];
+    let val = Math.round(255 + diff * 3.6);
+    if (val < 0) val = 0;
+    else if (val > 255) val = 255;
 
     const p = i * 4;
-    data[p] = out;
-    data[p + 1] = out;
-    data[p + 2] = out;
-    data[p + 3] = 255;
+    outData[p] = val;
+    outData[p + 1] = val;
+    outData[p + 2] = val;
+    outData[p + 3] = 255;
   }
 
-  ctx.putImageData(imageData, 0, 0);
-  return canvas;
+  outCtx.putImageData(outImg, 0, 0);
+  return { bgDivCanvas: outCanvas, invGray, width, height };
+}
+
+function percentileFromArray(values: Float32Array | number[], pct: number): number {
+  const arr = values instanceof Float32Array ? Array.from(values) : [...values];
+  if (arr.length === 0) return 0;
+  arr.sort((a, b) => a - b);
+  const idx = Math.max(0, Math.min(arr.length - 1, Math.floor((pct / 100) * (arr.length - 1))));
+  return arr[idx];
+}
+
+interface Run {
+  start: number;
+  end: number;
+}
+
+function findRuns(indices: number[], maxGap: number): Run[] {
+  if (indices.length === 0) return [];
+  const runs: Run[] = [];
+  let start = indices[0];
+  let prev = indices[0];
+  for (let i = 1; i < indices.length; i++) {
+    if (indices[i] - prev > maxGap) {
+      runs.push({ start, end: prev });
+      start = indices[i];
+    }
+    prev = indices[i];
+  }
+  runs.push({ start, end: prev });
+  return runs;
+}
+
+export interface PillCropResult {
+  canvas: HTMLCanvasElement;
+  bbox: OcrBBox;
+}
+
+/**
+ * Extracts and cleans the interior of the duration pill directly above a detected caption.
+ * - Strips the curved "(" and ")" capsule border via inset
+ * - Normalizes the pill's own local contrast
+ * - Applies the benchmark-winning core threshold (t35 on dark tiles) so bold OLED digits
+ *   don't merge (preventing 5 -> 8, 3 -> 8, and 1h -> missing)
+ */
+export function extractPillCropCanvas(
+  invGray: Float32Array,
+  imageW: number,
+  imageH: number,
+  capBox: OcrBBox,
+  isWillRetry: boolean,
+): PillCropResult | null {
+  const cw = Math.max(1, capBox.x1 - capBox.x0);
+  const ch = Math.max(1, capBox.y1 - capBox.y0);
+  const ccx = (capBox.x0 + capBox.x1) / 2;
+
+  const tileW = Math.max(cw * 1.45, ch * 9.0, imageW * 0.26);
+  const rx0 = Math.max(0, Math.floor(ccx - tileW * 0.52));
+  const rx1 = Math.min(imageW, Math.floor(ccx + tileW * 0.48));
+  const ry0 = Math.max(0, Math.floor(capBox.y0 - Math.max(ch * 4.2, imageH * 0.068)));
+  const ry1 = Math.max(ry0 + 10, Math.floor(capBox.y0 - Math.max(3, ch * 0.25)));
+
+  const rw = rx1 - rx0;
+  const rh = ry1 - ry0;
+  if (rw < 20 || rh < 10) return null;
+
+  const roi = new Float32Array(rw * rh);
+  for (let y = 0; y < rh; y++) {
+    const srcOff = (ry0 + y) * imageW + rx0;
+    const dstOff = y * rw;
+    for (let x = 0; x < rw; x++) {
+      roi[dstOff + x] = invGray[srcOff + x];
+    }
+  }
+
+  let pillData: Float32Array;
+  let pillW: number;
+  let pillH: number;
+  let cropX0: number;
+  let cropY0: number;
+  let cropX1: number;
+  let cropY1: number;
+
+  if (isWillRetry) {
+    // On inverted photo thumbnails, the duration pill sits as a bright capsule at bottom-left
+    const sw = Math.max(32, Math.floor(rw * 0.75));
+    const sub = new Float32Array(sw * rh);
+    for (let y = 0; y < rh; y++) {
+      for (let x = 0; x < sw; x++) {
+        sub[y * sw + x] = roi[y * rw + x];
+      }
+    }
+    const thrW = Math.max(155, percentileFromArray(sub, 62));
+    const activeRows: number[] = [];
+    const minRowPx = Math.max(14, sw * 0.16);
+    for (let y = 0; y < rh; y++) {
+      let cnt = 0;
+      for (let x = 0; x < sw; x++) {
+        if (sub[y * sw + x] > thrW) cnt++;
+      }
+      if (cnt >= minRowPx) activeRows.push(y);
+    }
+
+    let py0 = Math.floor(rh * 0.35);
+    let py1 = rh - 1;
+    let px0 = 0;
+    let px1 = sw - 1;
+
+    if (activeRows.length >= 6) {
+      const runs = findRuns(activeRows, 3);
+      const valid = runs.filter((r) => r.end - r.start + 1 >= Math.max(8, Math.floor(ch * 0.6)));
+      const pick = valid.length > 0 ? valid[valid.length - 1] : runs[runs.length - 1];
+      py0 = pick.start;
+      py1 = pick.end;
+
+      const bandH = py1 - py0 + 1;
+      const activeCols: number[] = [];
+      for (let x = 0; x < sw; x++) {
+        let cnt = 0;
+        for (let y = py0; y <= py1; y++) {
+          if (sub[y * sw + x] > thrW) cnt++;
+        }
+        if (cnt / bandH >= 0.35) activeCols.push(x);
+      }
+      if (activeCols.length >= 16) {
+        const cruns = findRuns(activeCols, 4);
+        const widest = cruns.reduce((best, r) => (r.end - r.start > best.end - best.start ? r : best));
+        px0 = widest.start;
+        px1 = widest.end;
+      }
+    }
+
+    const rawPh = py1 - py0 + 1;
+    const rawPw = px1 - px0 + 1;
+    const iy = Math.max(1, Math.floor(rawPh * 0.1));
+    const ix = Math.max(2, Math.floor(rawPh * 0.18));
+    const iy0 = py0 + iy;
+    const iy1 = Math.max(iy0 + 5, py1 + 1 - iy);
+    const ix0 = px0 + ix;
+    const ix1 = Math.max(ix0 + 10, px1 + 1 - ix);
+
+    pillW = Math.min(sw - ix0, ix1 - ix0);
+    pillH = Math.min(rh - iy0, iy1 - iy0);
+    if (pillW < 8 || pillH < 5 || rawPw < 12) return null;
+
+    pillData = new Float32Array(pillW * pillH);
+    for (let y = 0; y < pillH; y++) {
+      for (let x = 0; x < pillW; x++) {
+        pillData[y * pillW + x] = sub[(iy0 + y) * sw + (ix0 + x)];
+      }
+    }
+    cropX0 = rx0 + ix0;
+    cropY0 = ry0 + iy0;
+    cropX1 = rx0 + ix0 + pillW;
+    cropY1 = ry0 + iy0 + pillH;
+  } else {
+    // Standard dark M. tile (inverted: white tile bg, dark grey pill, black text core)
+    const tileBg = percentileFromArray(roi, 85);
+    const tileLo = percentileFromArray(roi, 15);
+    const pillThr = tileBg - Math.max(18, (tileBg - tileLo) * 0.28);
+
+    const activeRows: number[] = [];
+    const minRowPx = Math.max(16, rw * 0.16);
+    const edgeSkip = rw > 12 ? 3 : 0;
+
+    for (let y = 0; y < rh; y++) {
+      let cnt = 0;
+      for (let x = edgeSkip; x < rw - edgeSkip; x++) {
+        if (roi[y * rw + x] < pillThr) cnt++;
+      }
+      if (cnt >= minRowPx) activeRows.push(y);
+    }
+
+    let py0 = Math.floor(rh * 0.28);
+    let py1 = rh - 2;
+    if (activeRows.length >= 6) {
+      const runs = findRuns(activeRows, 3);
+      const valid = runs.filter((r) => r.end - r.start + 1 >= Math.max(8, Math.floor(ch * 0.65)));
+      const pick = valid.length > 0 ? valid[valid.length - 1] : runs[runs.length - 1];
+      py0 = pick.start;
+      py1 = pick.end;
+    }
+
+    const bandH = py1 - py0 + 1;
+    const activeCols: number[] = [];
+    for (let x = edgeSkip; x < rw - edgeSkip; x++) {
+      let cnt = 0;
+      for (let y = py0; y <= py1; y++) {
+        if (roi[y * rw + x] < pillThr) cnt++;
+      }
+      if (cnt / bandH >= 0.45) activeCols.push(x);
+    }
+
+    let px0 = 0;
+    let px1 = rw - 1;
+    if (activeCols.length >= 18) {
+      const cruns = findRuns(activeCols, 5);
+      const minW = Math.max(24, Math.floor(bandH * 1.35));
+      const wideEnough = cruns.filter((r) => r.end - r.start + 1 >= minW);
+      const pool = wideEnough.length > 0 ? wideEnough : cruns;
+      // Pick the WIDEST horizontal run so thin vertical phone bezels are never chosen
+      const widest = pool.reduce((best, r) => (r.end - r.start > best.end - best.start ? r : best));
+      px0 = widest.start;
+      px1 = widest.end;
+
+      const maxPw = Math.max(Math.floor(rw * 0.72), Math.floor(bandH * 4.8));
+      if (px1 - px0 > maxPw) {
+        px1 = px0 + maxPw;
+      }
+    }
+
+    // Inset inside rounded capsule to strip "(" and ")" curved borders completely
+    const rawPh = py1 - py0 + 1;
+    const iy = Math.max(1, Math.floor(rawPh * 0.14));
+    const ix = Math.max(2, Math.floor(rawPh * 0.22));
+    let iy0 = Math.max(0, py0 + iy);
+    let iy1 = Math.min(rh, py1 + 1 - iy);
+    let ix0 = Math.max(0, px0 + ix);
+    let ix1 = Math.min(rw, px1 + 1 - ix);
+
+    if (iy1 - iy0 < 6 || ix1 - ix0 < 12) {
+      iy0 = py0;
+      iy1 = Math.min(rh, py1 + 1);
+      ix0 = px0;
+      ix1 = Math.min(rw, px1 + 1);
+    }
+
+    pillW = ix1 - ix0;
+    pillH = iy1 - iy0;
+    if (pillW < 8 || pillH < 5) return null;
+
+    pillData = new Float32Array(pillW * pillH);
+    for (let y = 0; y < pillH; y++) {
+      for (let x = 0; x < pillW; x++) {
+        pillData[y * pillW + x] = roi[(iy0 + y) * rw + (ix0 + x)];
+      }
+    }
+    cropX0 = rx0 + ix0;
+    cropY0 = ry0 + iy0;
+    cropX1 = rx0 + ix1;
+    cropY1 = ry0 + iy1;
+  }
+
+  // Normalize inside the pill crop and upscale cleanly to 72px tall with white quiet-zone padding
+  const pLo = percentileFromArray(pillData, isWillRetry ? 4 : 3);
+  const pHi = percentileFromArray(pillData, isWillRetry ? 66 : 72);
+  const range = Math.max(8, pHi - pLo);
+  const gamma = isWillRetry ? 0.72 : 0.65;
+
+  const smallCanvas = document.createElement('canvas');
+  smallCanvas.width = pillW;
+  smallCanvas.height = pillH;
+  const sCtx = smallCanvas.getContext('2d');
+  if (!sCtx) return null;
+  const sImg = sCtx.createImageData(pillW, pillH);
+
+  for (let i = 0; i < pillData.length; i++) {
+    let lin = (pillData[i] - pLo) / range;
+    if (lin < 0) lin = 0;
+    else if (lin > 1) lin = 1;
+    let out = Math.round(Math.pow(lin, gamma) * 255);
+    if (isWillRetry && out > 185) out = 255;
+
+    const p = i * 4;
+    sImg.data[p] = out;
+    sImg.data[p + 1] = out;
+    sImg.data[p + 2] = out;
+    sImg.data[p + 3] = 255;
+  }
+  sCtx.putImageData(sImg, 0, 0);
+
+  const targetH = 72;
+  const scale = targetH / Math.max(1, pillH);
+  const upW = Math.max(1, Math.round(pillW * scale));
+  const pad = 24;
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = upW + pad * 2;
+  outCanvas.height = targetH + pad * 2;
+  const oCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+  if (!oCtx) return null;
+
+  oCtx.fillStyle = '#FFFFFF';
+  oCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+  oCtx.imageSmoothingEnabled = true;
+  oCtx.imageSmoothingQuality = 'high';
+  oCtx.drawImage(smallCanvas, pad, pad, upW, targetH);
+
+  // On standard dark tiles, apply the winning t35 core threshold to open bold OLED digits (5, 3, 1h)
+  if (!isWillRetry) {
+    const upImg = oCtx.getImageData(0, 0, outCanvas.width, outCanvas.height);
+    const d = upImg.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const bw = d[i] < 35 ? 0 : 255;
+      d[i] = bw;
+      d[i + 1] = bw;
+      d[i + 2] = bw;
+    }
+    oCtx.putImageData(upImg, 0, 0);
+  }
+
+  return {
+    canvas: outCanvas,
+    bbox: { x0: cropX0, y0: cropY0, x1: cropX1, y1: cropY1 },
+  };
 }
 
 /**
@@ -163,7 +517,6 @@ export function renderAnnotatedPreview(
     ctx.lineWidth = lineW;
     ctx.strokeRect(x, y, w, h);
 
-    // Light highlight wash
     ctx.fillStyle = s.isDuplicate
       ? 'rgba(245, 158, 11, 0.16)'
       : s.isLatestDate === false
@@ -171,7 +524,6 @@ export function renderAnnotatedPreview(
         : 'rgba(16, 185, 129, 0.16)';
     ctx.fillRect(x, y, w, h);
 
-    // Number badge at top-left corner of box
     const bx = Math.max(badgeRadius, x);
     const by = Math.max(badgeRadius, y);
     ctx.beginPath();

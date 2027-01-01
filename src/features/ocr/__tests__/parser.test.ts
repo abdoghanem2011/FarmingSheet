@@ -24,9 +24,13 @@ describe('OCR parser', () => {
 
     // Safe OCR confusions
     expect(parseDurationToken('lh 41m')?.minutes).toBe(101);
+    expect(parseDurationToken('Th 41m')?.minutes).toBe(101);
+    expect(parseDurationToken('Th 4Im')?.minutes).toBe(101);
+    expect(parseDurationToken('Th 11m')?.minutes).toBe(71);
     expect(parseDurationToken('5Om')?.minutes).toBe(50);
     expect(parseDurationToken('1h O3m')?.minutes).toBe(63);
     expect(parseDurationToken('54rn')?.minutes).toBe(54);
+    expect(parseDurationToken('(50m)')?.minutes).toBe(50);
   });
 
   it('rejects clock times, plain numbers, headers, and out-of-range durations', () => {
@@ -39,6 +43,8 @@ describe('OCR parser', () => {
     expect(parseDurationToken('121m')).toBeNull();
     expect(parseDurationToken('M.')).toBeNull();
     expect(parseDurationToken('Accepted')).toBeNull();
+    expect(parseDurationToken('IRN')).toBeNull();
+    expect(parseDurationToken('Im')).toBeNull();
   });
 
   it('parses Minute Data caption lines', () => {
@@ -132,5 +138,32 @@ describe('OCR parser', () => {
     expect(sessions.map((s) => s.isDuplicate)).toEqual([false, false, true, false]);
     // Latest date flag: Will retry + Dec 23 are latest; Dec 22 is older
     expect(sessions.map((s) => s.isLatestDate)).toEqual([true, true, true, false]);
+  });
+
+  it('prefers Pass B pill-crop result over noisy Pass A detection on dark tiles', () => {
+    const imgSize = { width: 1080, height: 1920 };
+    const passA = {
+      words: [
+        tok('84m', 80, 620, 180, 660, 65), // capsule-merged Pass A misread of 54m
+        tok('2h', 80, 380, 140, 420, 96), // clean Will retry Pass A read
+      ],
+      lines: [
+        tok('Will retry', 60, 450, 220, 480, 92),
+        tok('Dec 23 · 8:15 AM', 60, 690, 280, 720, 90),
+      ],
+    };
+
+    const passB = [
+      {
+        rawText: '54m',
+        confidence: 88,
+        bbox: { x0: 82, y0: 622, x1: 178, y1: 658 },
+        caption: { label: 'Dec 23 · 8:15 AM', dateGroup: 'Dec 23', isWillRetry: false },
+      },
+    ];
+
+    const sessions = extractSessionsFromOcr([passA], imgSize, [], passB);
+    expect(sessions.map((s) => s.minutes)).toEqual([120, 54]);
+    expect(sessions.map((s) => s.appTimestampLabel)).toEqual(['Will retry', 'Dec 23 · 8:15 AM']);
   });
 });

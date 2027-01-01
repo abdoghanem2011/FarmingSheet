@@ -13,6 +13,19 @@ export interface OcrPassInput {
   lines: OcrToken[];
 }
 
+export interface CaptionAnchor {
+  caption: ParsedCaption;
+  bbox: OcrBBox;
+  confidence: number;
+}
+
+export interface PillAnchoredResult {
+  rawText: string;
+  confidence: number;
+  bbox: OcrBBox;
+  caption: ParsedCaption;
+}
+
 export interface ParsedDuration {
   minutes: number;
   normalized: string;
@@ -43,12 +56,15 @@ const MONTH_MAP: Record<string, string> = {
 function sanitizeCandidate(raw: string): string {
   let s = raw
     .trim()
-    .replace(/[•·.,;'"`~^*]+/g, ' ')
+    .replace(/[•·.,;'"`~^*()[\]{}]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
   // Fix common end-of-word OCR confusion "rn" -> "m"
   s = s.replace(/rn\b/gi, 'm');
+
+  // Fix leading T/t before "h" ("Th 11m" -> "1h 11m", "Th 41m" -> "1h 41m")
+  s = s.replace(/^t(?=h\b)/i, '1');
 
   // Fix O/o -> 0 when adjacent to digits, h, or m
   s = s.replace(/(?<=\d)[Oo]|[Oo](?=\d|[hm]\b)/g, '0');
@@ -57,7 +73,7 @@ function sanitizeCandidate(raw: string): string {
   s = s.replace(/[lI|](?=\d|[hm]\b)/g, '1');
   s = s.replace(/(?<=\d)[lI|]/g, '1');
 
-  // Fix another pass after replacements (e.g. "lO" -> "10", "1h O3m" -> "1h 03m")
+  // Second pass after replacements (e.g. "lO" -> "10", "1h O3m" -> "1h 03m")
   s = s.replace(/(?<=\d)[Oo]|[Oo](?=\d|[hm]\b)/g, '0');
   s = s.replace(/[lI|](?=\d|[hm]\b)/g, '1');
 
@@ -73,6 +89,9 @@ export function parseDurationToken(raw: string): ParsedDuration | null {
 
   // Reject clock times or AM/PM tokens immediately
   if (/:/.test(raw) || /\b(am|pm)\b/i.test(raw)) return null;
+
+  // Require at least one real ASCII digit so garbage words like "IRN" or "Im" never become "1m"
+  if (!/\d/.test(raw)) return null;
 
   const cleaned = sanitizeCandidate(raw);
   if (!cleaned) return null;
@@ -185,7 +204,6 @@ function bboxesNear(a: OcrBBox, b: OcrBBox, imageWidth: number, imageHeight: num
   const ca = bboxCenter(a);
   const cb = bboxCenter(b);
 
-  // Check overlap first
   const overlapX = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0));
   const overlapY = Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
   if (overlapX > 0 && overlapY > 0) {
@@ -194,10 +212,9 @@ function bboxesNear(a: OcrBBox, b: OcrBBox, imageWidth: number, imageHeight: num
     if (overlapArea / minArea >= 0.25) return true;
   }
 
-  // Otherwise check center proximity relative to image size (tight enough not to merge adjacent grid tiles)
   const dx = Math.abs(ca.x - cb.x);
   const dy = Math.abs(ca.y - cb.y);
-  return dx < imageWidth * 0.08 && dy < imageHeight * 0.035;
+  return dx < imageWidth * 0.1 && dy < imageHeight * 0.04;
 }
 
 interface RawCandidate {
@@ -207,15 +224,11 @@ interface RawCandidate {
   hasHoursPart: boolean;
   confidence: number;
   bbox: OcrBBox;
+  anchoredCaption?: ParsedCaption;
+  fromPillCrop?: boolean;
 }
 
-interface CaptionCandidate {
-  caption: ParsedCaption;
-  bbox: OcrBBox;
-  confidence: number;
-}
-
-function findHeaderCutoffY(lines: OcrToken[]): number {
+export function findHeaderCutoffY(lines: OcrToken[]): number {
   let cutoffY = 0;
   for (const line of lines) {
     if (/\ball\s+sessions\b/i.test(line.text)) {
@@ -227,15 +240,38 @@ function findHeaderCutoffY(lines: OcrToken[]): number {
   return cutoffY;
 }
 
+export function extractCaptionsFromPass(
+  pass: OcrPassInput,
+  cutoffY: number,
+  imageSize: { width: number; height: number },
+): CaptionAnchor[] {
+  const raw: CaptionAnchor[] = [];
+  for (const line of pass.lines) {
+    if (line.bbox.y1 <= cutoffY) continue;
+    const caption = parseCaptionLine(line.text);
+    if (caption) {
+      raw.push({ caption, bbox: line.bbox, confidence: line.confidence });
+    }
+  }
+
+  const deduped: CaptionAnchor[] = [];
+  for (const cap of [...raw].sort((a, b) => b.confidence - a.confidence)) {
+    const exists = deduped.some((m) =>
+      bboxesNear(m.bbox, cap.bbox, imageSize.width, imageSize.height),
+    );
+    if (!exists) deduped.push(cap);
+  }
+  return deduped;
+}
+
 function extractCandidatesFromPass(
   pass: OcrPassInput,
   imageSize: { width: number; height: number },
   cutoffY: number,
-): { durations: RawCandidate[]; captions: CaptionCandidate[] } {
+): { durations: RawCandidate[]; captions: CaptionAnchor[] } {
   const durations: RawCandidate[] = [];
-  const captions: CaptionCandidate[] = [];
+  const captions: CaptionAnchor[] = [];
 
-  // 1. Scan lines for captions and standalone duration lines
   for (const line of pass.lines) {
     if (line.bbox.y1 <= cutoffY) continue;
     const caption = parseCaptionLine(line.text);
@@ -256,19 +292,16 @@ function extractCandidatesFromPass(
     }
   }
 
-  // 2. Filter words below cutoff
   const words = pass.words
     .filter((w) => w.bbox.y1 > cutoffY && w.text.trim().length > 0)
     .sort((a, b) => a.bbox.y0 - b.bbox.y0 || a.bbox.x0 - b.bbox.x0);
 
-  // Check each single word and horizontally adjacent pairs ("1h" + "28m")
   const consumedPairIndices = new Set<number>();
 
   for (let i = 0; i < words.length; i++) {
     const w1 = words[i];
     const c1 = bboxCenter(w1.bbox);
 
-    // Try pairing w1 with a close word to its right on the same row
     for (let j = i + 1; j < words.length; j++) {
       const w2 = words[j];
       const c2 = bboxCenter(w2.bbox);
@@ -324,11 +357,12 @@ export function extractSessionsFromOcr(
   passes: OcrPassInput[],
   imageSize: { width: number; height: number },
   existingSessions: SessionEntry[],
+  pillResults: PillAnchoredResult[] = [],
 ): DetectedSession[] {
   const cutoffY = passes.reduce((maxY, p) => Math.max(maxY, findHeaderCutoffY(p.lines)), 0);
 
   const allDurations: RawCandidate[] = [];
-  const allCaptions: CaptionCandidate[] = [];
+  const allCaptions: CaptionAnchor[] = [];
 
   for (const pass of passes) {
     const { durations, captions } = extractCandidatesFromPass(pass, imageSize, cutoffY);
@@ -336,10 +370,32 @@ export function extractSessionsFromOcr(
     allCaptions.push(...captions);
   }
 
-  // Merge duplicate duration detections across passes/lines/words
-  // Prefer detections with hours part ("1h 28m" over partial "28m"), then higher confidence
+  // Add caption-anchored Pass B pill-crop results (higher accuracy on dark M. tiles)
+  for (const pr of pillResults) {
+    const parsed = parseDurationToken(pr.rawText);
+    if (!parsed) continue;
+    allDurations.push({
+      minutes: parsed.minutes,
+      rawText: pr.rawText.trim(),
+      normalized: parsed.normalized,
+      hasHoursPart: parsed.hasHoursPart,
+      confidence: pr.confidence,
+      bbox: pr.bbox,
+      anchoredCaption: pr.caption,
+      fromPillCrop: true,
+    });
+  }
+
+  // Merge duplicate duration detections across passes:
+  // 1) Prefer Pass B pill-crop detections over raw Pass A full-page detections on dark tiles
+  //    (except on "Will retry" photo tiles where high-confidence Pass A can be cleaner)
+  // 2) Prefer detections with hours part ("1h 28m" over partial "28m")
+  // 3) Then higher confidence
   const mergedDurations: RawCandidate[] = [];
   const sortedCandidates = [...allDurations].sort((a, b) => {
+    const aIsCleanPill = Boolean(a.fromPillCrop && !a.anchoredCaption?.isWillRetry);
+    const bIsCleanPill = Boolean(b.fromPillCrop && !b.anchoredCaption?.isWillRetry);
+    if (aIsCleanPill !== bIsCleanPill) return aIsCleanPill ? -1 : 1;
     if (a.hasHoursPart !== b.hasHoursPart) return a.hasHoursPart ? -1 : 1;
     return b.confidence - a.confidence;
   });
@@ -350,23 +406,13 @@ export function extractSessionsFromOcr(
     );
     if (!existing) {
       mergedDurations.push(cand);
-    } else if (!existing.hasHoursPart && cand.hasHoursPart) {
-      existing.minutes = cand.minutes;
-      existing.rawText = cand.rawText;
-      existing.normalized = cand.normalized;
-      existing.hasHoursPart = true;
-      existing.confidence = Math.max(existing.confidence, cand.confidence);
-      existing.bbox = mergeBBox(existing.bbox, cand.bbox);
-    } else if (existing.hasHoursPart === cand.hasHoursPart && cand.confidence > existing.confidence) {
-      existing.minutes = cand.minutes;
-      existing.rawText = cand.rawText;
-      existing.normalized = cand.normalized;
-      existing.confidence = cand.confidence;
+    } else if (!existing.anchoredCaption && cand.anchoredCaption) {
+      existing.anchoredCaption = cand.anchoredCaption;
     }
   }
 
   // Deduplicate captions across passes
-  const mergedCaptions: CaptionCandidate[] = [];
+  const mergedCaptions: CaptionAnchor[] = [];
   for (const cap of [...allCaptions].sort((a, b) => b.confidence - a.confidence)) {
     const exists = mergedCaptions.some((m) =>
       bboxesNear(m.bbox, cap.bbox, imageSize.width, imageSize.height),
@@ -374,7 +420,6 @@ export function extractSessionsFromOcr(
     if (!exists) mergedCaptions.push(cap);
   }
 
-  // Pair each duration pill with the closest caption directly below it in the same column
   const maxCaptionDistY = imageSize.height * 0.25;
   const maxCaptionDistX = imageSize.width * 0.16;
 
@@ -387,28 +432,33 @@ export function extractSessionsFromOcr(
   );
 
   const paired: DetectedSession[] = mergedDurations.map((dur) => {
-    const dc = bboxCenter(dur.bbox);
-    let bestCaption: CaptionCandidate | null = null;
-    let bestScore = Number.POSITIVE_INFINITY;
+    let matchedCaption = dur.anchoredCaption ?? null;
 
-    for (const cap of mergedCaptions) {
-      const cc = bboxCenter(cap.bbox);
-      const dy = cc.y - dc.y;
-      if (dy <= 0 || dy > maxCaptionDistY) continue;
-      const dx = Math.abs(cc.x - dc.x);
-      if (dx > maxCaptionDistX) continue;
-      const score = dy + dx * 1.5;
-      if (score < bestScore) {
-        bestScore = score;
-        bestCaption = cap;
+    if (!matchedCaption) {
+      const dc = bboxCenter(dur.bbox);
+      let bestCaption: CaptionAnchor | null = null;
+      let bestScore = Number.POSITIVE_INFINITY;
+
+      for (const cap of mergedCaptions) {
+        const cc = bboxCenter(cap.bbox);
+        const dy = cc.y - dc.y;
+        if (dy <= 0 || dy > maxCaptionDistY) continue;
+        const dx = Math.abs(cc.x - dc.x);
+        if (dx > maxCaptionDistX) continue;
+        const score = dy + dx * 1.5;
+        if (score < bestScore) {
+          bestScore = score;
+          bestCaption = cap;
+        }
       }
+      matchedCaption = bestCaption?.caption ?? null;
     }
 
-    const appTimestampLabel = bestCaption?.caption.label;
-    const dateGroup = bestCaption?.caption.dateGroup;
+    const appTimestampLabel = matchedCaption?.label;
+    const dateGroup = matchedCaption?.dateGroup;
     const isDuplicate = Boolean(
       appTimestampLabel &&
-        !bestCaption?.caption.isWillRetry &&
+        !matchedCaption?.isWillRetry &&
         existingLabels.has(normalizeLabelForDupCheck(appTimestampLabel)),
     );
 
@@ -421,7 +471,7 @@ export function extractSessionsFromOcr(
       confidence: Math.round(dur.confidence),
       bbox: dur.bbox,
       isDuplicate,
-      isLatestDate: true, // refined below
+      isLatestDate: true,
     };
   });
 
@@ -438,7 +488,6 @@ export function extractSessionsFromOcr(
     return xa - xb;
   });
 
-  // Determine latest dated group (top-most non-"Will retry" dateGroup, since Minute Data shows Newest first)
   const topDatedGroup = paired.find(
     (s) => s.dateGroup && s.dateGroup !== 'Will retry',
   )?.dateGroup;

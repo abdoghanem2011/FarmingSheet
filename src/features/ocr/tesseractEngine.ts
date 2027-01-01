@@ -1,9 +1,17 @@
 import type { Worker as TesseractWorker, Page } from 'tesseract.js';
 import type { SessionEntry } from '../../types/models';
-import { extractSessionsFromOcr, type OcrPassInput, type OcrToken } from './parser';
 import {
+  extractCaptionsFromPass,
+  extractSessionsFromOcr,
+  findHeaderCutoffY,
+  type OcrPassInput,
+  type OcrToken,
+  type PillAnchoredResult,
+} from './parser';
+import {
+  extractPillCropCanvas,
   loadImageFromBlob,
-  preprocessCanvas,
+  preprocessBgDivCanvas,
   renderAnnotatedPreview,
   renderCroppedSourceCanvas,
 } from './preprocess';
@@ -30,7 +38,7 @@ async function getWorker(onProgress?: (progress: OcrProgress) => void): Promise<
   }
   if (!workerPromise) {
     workerPromise = (async () => {
-      const { createWorker, OEM, PSM } = await import('tesseract.js');
+      const { createWorker, OEM } = await import('tesseract.js');
       const worker = await createWorker('eng', OEM.LSTM_ONLY, {
         logger: (m) => {
           if (activeLogger) {
@@ -40,10 +48,6 @@ async function getWorker(onProgress?: (progress: OcrProgress) => void): Promise<
             });
           }
         },
-      });
-      await worker.setParameters({
-        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
-        preserve_interword_spaces: '1',
       });
       workerReady = true;
       try {
@@ -131,44 +135,87 @@ export async function scanMinuteDataImage(
   report?.({ status: 'loading', progress: 0.05 });
 
   try {
+    const { PSM } = await import('tesseract.js');
     const img = await loadImageFromBlob(blob);
     const sourceCanvas = renderCroppedSourceCanvas(img, {
+      minWidth: 1080,
       maxWidth: 1280,
       topCropRatio: options.topCropRatio ?? 0,
       bottomCropRatio: options.bottomCropRatio ?? 0,
     });
 
     const worker = await getWorker((m) => {
-      // Scale engine loading progress into 0.05..0.35
-      const scaled = m.status === 'recognizing text' ? 0.35 : Math.min(0.35, 0.05 + m.progress * 0.3);
+      const scaled =
+        m.status === 'recognizing text' ? 0.32 : Math.min(0.32, 0.05 + m.progress * 0.27);
       report?.({ status: m.status, progress: scaled });
     });
 
-    // Pass 1: Inverted contrast-stretched grayscale (best for clean dark-mode Minute Data tiles)
-    report?.({ status: 'recognizing text', progress: 0.4 });
-    const pass1Canvas = preprocessCanvas(sourceCanvas, { invert: true, binarize: false });
-    activeLogger = (m) => {
-      if (m.status === 'recognizing text') {
-        report?.({ status: m.status, progress: 0.4 + m.progress * 0.28 });
-      }
-    };
-    const res1 = await worker.recognize(pass1Canvas, {}, { blocks: true, text: true });
-    const pass1 = pageToPassInput(res1.data);
+    // Pass A: Full-page background-subtracted pass (SPARSE_TEXT, no whitelist)
+    // Finds "All sessions" cutoff, every caption ("Will retry", "Dec 23 · 9:09 AM"),
+    // and fallback durations (e.g. bottom-row tiles whose captions are off-screen).
+    report?.({ status: 'recognizing text', progress: 0.36 });
+    const { bgDivCanvas, invGray, width, height } = preprocessBgDivCanvas(sourceCanvas);
 
-    // Pass 2: Inverted binarized (catches white duration pills on bright/busy photo thumbnails)
-    const pass2Canvas = preprocessCanvas(sourceCanvas, { invert: true, binarize: true });
+    await worker.setParameters({
+      tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+      tessedit_char_whitelist: '',
+      preserve_interword_spaces: '1',
+    });
+
     activeLogger = (m) => {
       if (m.status === 'recognizing text') {
-        report?.({ status: m.status, progress: 0.68 + m.progress * 0.28 });
+        report?.({ status: m.status, progress: 0.36 + m.progress * 0.26 });
       }
     };
-    const res2 = await worker.recognize(pass2Canvas, {}, { blocks: true, text: true });
-    const pass2 = pageToPassInput(res2.data);
+    const fullRes = await worker.recognize(bgDivCanvas, {}, { blocks: true, text: true });
+    const fullPass = pageToPassInput(fullRes.data);
+
+    const cutoffY = findHeaderCutoffY(fullPass.lines);
+    const captions = extractCaptionsFromPass(fullPass, cutoffY, { width, height });
+
+    // Pass B: Caption-guided pill-interior extraction (SINGLE_BLOCK, no whitelist)
+    // Strips capsule borders & OLED bloom halos so 5, 3, and 1h stay crisp and open.
+    const pillResults: PillAnchoredResult[] = [];
+    if (captions.length > 0) {
+      await worker.setParameters({
+        tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
+        tessedit_char_whitelist: '',
+      });
+      activeLogger = null;
+
+      for (let i = 0; i < captions.length; i++) {
+        const cap = captions[i];
+        report?.({
+          status: 'recognizing text',
+          progress: 0.64 + ((i + 1) / captions.length) * 0.32,
+        });
+        const crop = extractPillCropCanvas(
+          invGray,
+          width,
+          height,
+          cap.bbox,
+          cap.caption.isWillRetry,
+        );
+        if (!crop) continue;
+
+        const cropRes = await worker.recognize(crop.canvas);
+        const rawText = (cropRes.data.text ?? '').trim().replace(/\s+/g, ' ');
+        if (rawText) {
+          pillResults.push({
+            rawText,
+            confidence: cropRes.data.confidence ?? 0,
+            bbox: crop.bbox,
+            caption: cap.caption,
+          });
+        }
+      }
+    }
 
     const sessions = extractSessionsFromOcr(
-      [pass1, pass2],
-      { width: sourceCanvas.width, height: sourceCanvas.height },
+      [fullPass],
+      { width, height },
       existingSessions,
+      pillResults,
     );
 
     const previewUrl = renderAnnotatedPreview(sourceCanvas, sessions);
@@ -177,8 +224,8 @@ export async function scanMinuteDataImage(
     return {
       sessions,
       previewUrl,
-      imageWidth: sourceCanvas.width,
-      imageHeight: sourceCanvas.height,
+      imageWidth: width,
+      imageHeight: height,
       durationMs: Math.round(performance.now() - startTime),
     };
   } finally {
