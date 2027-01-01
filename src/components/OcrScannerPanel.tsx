@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -7,8 +7,9 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  RotateCcw,
+  ScanLine,
   Trash2,
-  Video,
   X,
 } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
@@ -19,8 +20,40 @@ import {
   generateId,
   getWorkerAmountRounded,
 } from '../utils/calculations';
-import { scanMinuteDataImage } from '../features/ocr/tesseractEngine';
+import {
+  accumulatorToDetectedSessions,
+  mergeFrameIntoAccumulator,
+  type LiveSessionSlot,
+} from '../features/ocr/liveAccumulator';
+import {
+  captureVideoFrameCanvas,
+  computeSharpnessScore,
+  renderAnnotatedPreview,
+} from '../features/ocr/preprocess';
+import {
+  scanLiveFrameCanvas,
+  scanMinuteDataImage,
+  warmUpOcrEngine,
+} from '../features/ocr/tesseractEngine';
 import type { DetectedSession, OcrProgress } from '../features/ocr/types';
+
+interface ZoomCapabilityRange {
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+interface ExtendedTrackCapabilities extends MediaTrackCapabilities {
+  zoom?: ZoomCapabilityRange;
+  focusMode?: string[];
+}
+
+interface ExtendedTrackConstraintSet extends MediaTrackConstraintSet {
+  zoom?: number;
+  focusMode?: string;
+}
+
+const ZOOM_PRESETS = [1, 1.5, 2, 2.5];
 
 interface OcrScannerPanelProps {
   existingSessions: SessionEntry[];
@@ -28,6 +61,105 @@ interface OcrScannerPanelProps {
   lang: Language;
   t: Translations;
   onAddSessions: (sessions: DetectedSession[]) => void;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function drawLiveOverlay(
+  overlay: HTMLCanvasElement,
+  video: HTMLVideoElement,
+  slots: LiveSessionSlot[],
+) {
+  const rect = video.getBoundingClientRect();
+  const displayW = Math.max(1, Math.round(rect.width));
+  const displayH = Math.max(1, Math.round(rect.height));
+
+  if (overlay.width !== displayW || overlay.height !== displayH) {
+    overlay.width = displayW;
+    overlay.height = displayH;
+  }
+
+  const ctx = overlay.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, displayW, displayH);
+
+  // Subtle corner framing guides
+  const pad = 16;
+  const corner = 24;
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.8)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  // TL
+  ctx.moveTo(pad, pad + corner);
+  ctx.lineTo(pad, pad);
+  ctx.lineTo(pad + corner, pad);
+  // TR
+  ctx.moveTo(displayW - pad - corner, pad);
+  ctx.lineTo(displayW - pad, pad);
+  ctx.lineTo(displayW - pad, pad + corner);
+  // BL
+  ctx.moveTo(pad, displayH - pad - corner);
+  ctx.lineTo(pad, displayH - pad);
+  ctx.lineTo(pad + corner, displayH - pad);
+  // BR
+  ctx.moveTo(displayW - pad - corner, displayH - pad);
+  ctx.lineTo(displayW - pad, displayH - pad);
+  ctx.lineTo(displayW - pad, displayH - pad - corner);
+  ctx.stroke();
+
+  if (slots.length === 0 || !video.videoWidth || !video.videoHeight) return;
+
+  // Map object-cover video coordinates (0..1) into overlay display coordinates
+  const videoAspect = video.videoWidth / video.videoHeight;
+  const viewAspect = displayW / displayH;
+  let drawW = displayW;
+  let drawH = displayH;
+  let offX = 0;
+  let offY = 0;
+  if (videoAspect > viewAspect) {
+    drawW = displayH * videoAspect;
+    offX = (displayW - drawW) / 2;
+  } else {
+    drawH = displayW / videoAspect;
+    offY = (displayH - drawH) / 2;
+  }
+
+  for (const slot of slots) {
+    const x = offX + slot.normBBox.x0 * drawW;
+    const y = offY + slot.normBBox.y0 * drawH;
+    const w = Math.max(24, (slot.normBBox.x1 - slot.normBBox.x0) * drawW);
+    const h = Math.max(16, (slot.normBBox.y1 - slot.normBBox.y0) * drawH);
+
+    if (x + w < 0 || x > displayW || y + h < 0 || y > displayH) continue;
+
+    const color = slot.isDuplicate ? '#F59E0B' : slot.locked ? '#10B981' : '#FBBF24';
+    const wash = slot.isDuplicate
+      ? 'rgba(245, 158, 11, 0.22)'
+      : slot.locked
+        ? 'rgba(16, 185, 129, 0.22)'
+        : 'rgba(251, 191, 36, 0.2)';
+
+    ctx.fillStyle = wash;
+    ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = slot.locked ? 3 : 2;
+    ctx.strokeRect(x - 3, y - 3, w + 6, h + 6);
+
+    const badgeText = `${slot.locked ? '✓ ' : ''}${formatMinutesShort(slot.minutes)}`;
+    ctx.font = 'bold 12px sans-serif';
+    const tw = ctx.measureText(badgeText).width + 12;
+    const bx = Math.max(2, Math.min(displayW - tw - 2, x - 3));
+    const by = Math.max(2, y - 22);
+
+    ctx.fillStyle = color;
+    ctx.fillRect(bx, by, tw, 18);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeText, bx + 6, by + 9.5);
+  }
 }
 
 export function OcrScannerPanel({
@@ -40,7 +172,18 @@ export function OcrScannerPanel({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const liveActiveRef = useRef(false);
+  const slotsRef = useRef<LiveSessionSlot[]>([]);
+  const lastFrameRef = useRef<HTMLCanvasElement | null>(null);
+  const zoomRef = useRef(1);
+  const hardwareZoomRef = useRef<boolean>(false);
+  const existingSessionsRef = useRef(existingSessions);
+
+  useEffect(() => {
+    existingSessionsRef.current = existingSessions;
+  }, [existingSessions]);
 
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -58,26 +201,48 @@ export function OcrScannerPanel({
   const [bottomCrop, setBottomCrop] = useState(0);
 
   const [liveCameraOpen, setLiveCameraOpen] = useState(false);
+  const [liveSlots, setLiveSlots] = useState<LiveSessionSlot[]>([]);
+  const [liveStatus, setLiveStatus] = useState<'loading' | 'scanning'>('loading');
+  const [zoom, setZoom] = useState(1);
+  const [hasHardwareZoom, setHasHardwareZoom] = useState(false);
   const [missingMins, setMissingMins] = useState('');
 
-  const stopStream = () => {
+  const stopStream = useCallback(() => {
+    liveActiveRef.current = false;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    hardwareZoomRef.current = false;
+    setHasHardwareZoom(false);
     setLiveCameraOpen(false);
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
       stopStream();
     };
-  }, []);
+  }, [stopStream]);
 
   const hasMultipleDateGroups = useMemo(() => {
     const groups = new Set(sessions.map((s) => s.dateGroup).filter(Boolean));
     return groups.size > 1 && sessions.some((s) => s.isLatestDate === false);
   }, [sessions]);
+
+  function applyDetectedSessions(detected: DetectedSession[], nextPreviewUrl: string) {
+    setPreviewUrl(nextPreviewUrl);
+    setSessions(detected);
+    setHasScanned(true);
+
+    const initialSelected = new Set<string>();
+    for (const s of detected) {
+      if (!s.isDuplicate && s.isLatestDate !== false) {
+        initialSelected.add(s.id);
+      }
+    }
+    setSelectedIds(initialSelected);
+    setLatestOnly(detected.some((s) => s.isLatestDate === false));
+  }
 
   async function runScan(blob: Blob, top = topCrop, bottom = bottomCrop) {
     setSourceBlob(blob);
@@ -92,18 +257,7 @@ export function OcrScannerPanel({
         onProgress: setProgress,
       });
 
-      setPreviewUrl(output.previewUrl);
-      setSessions(output.sessions);
-      setHasScanned(true);
-
-      const initialSelected = new Set<string>();
-      for (const s of output.sessions) {
-        if (!s.isDuplicate && s.isLatestDate !== false) {
-          initialSelected.add(s.id);
-        }
-      }
-      setSelectedIds(initialSelected);
-      setLatestOnly(output.sessions.some((s) => s.isLatestDate === false));
+      applyDetectedSessions(output.sessions, output.previewUrl);
     } catch {
       setErrorMsg(t.ocrScanError);
     } finally {
@@ -115,12 +269,100 @@ export function OcrScannerPanel({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    void runScan(file, 0, 0);
     setTopCrop(0);
     setBottomCrop(0);
+    void runScan(file, 0, 0);
   }
 
-  async function handleOpenLiveCamera() {
+  async function applyZoom(nextZoom: number) {
+    setZoom(nextZoom);
+    zoomRef.current = nextZoom;
+
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (track && hardwareZoomRef.current) {
+      try {
+        const caps = (track.getCapabilities?.() ?? {}) as ExtendedTrackCapabilities;
+        const min = caps.zoom?.min ?? 1;
+        const max = caps.zoom?.max ?? 1;
+        const clamped = Math.max(min, Math.min(max, nextZoom));
+        const advanced: ExtendedTrackConstraintSet = { zoom: clamped };
+        await track.applyConstraints({ advanced: [advanced] });
+      } catch {
+        // Fallback smoothly to software crop if native constraint fails
+        hardwareZoomRef.current = false;
+        setHasHardwareZoom(false);
+      }
+    }
+  }
+
+  async function runLiveLoop() {
+    let frameIndex = 0;
+    try {
+      setLiveStatus('loading');
+      await warmUpOcrEngine();
+      if (!liveActiveRef.current) return;
+      setLiveStatus('scanning');
+
+      while (liveActiveRef.current) {
+        const video = videoRef.current;
+        if (!video || video.readyState < 2 || !video.videoWidth) {
+          await delay(100);
+          continue;
+        }
+
+        // Brief sharpness burst: sample 3 quick frames and pick the sharpest one
+        const swZoom = hardwareZoomRef.current ? 1 : zoomRef.current;
+        let bestCanvas: HTMLCanvasElement | null = null;
+        let bestScore = -1;
+
+        for (let b = 0; b < 3; b++) {
+          if (!liveActiveRef.current) return;
+          const cand = captureVideoFrameCanvas(video, {
+            softwareZoom: swZoom,
+            minWidth: 960,
+            maxWidth: 1120,
+          });
+          if (cand) {
+            const score = computeSharpnessScore(cand);
+            if (score > bestScore) {
+              bestScore = score;
+              bestCanvas = cand;
+            }
+          }
+          if (b < 2) await delay(55);
+        }
+
+        if (!bestCanvas || !liveActiveRef.current) continue;
+        lastFrameRef.current = bestCanvas;
+
+        const out = await scanLiveFrameCanvas(bestCanvas, existingSessionsRef.current);
+        if (!liveActiveRef.current) return;
+
+        frameIndex += 1;
+        const updatedSlots = mergeFrameIntoAccumulator(
+          slotsRef.current,
+          out.sessions,
+          { width: out.imageWidth, height: out.imageHeight },
+          frameIndex,
+        );
+        slotsRef.current = updatedSlots;
+        setLiveSlots(updatedSlots);
+
+        if (overlayRef.current && videoRef.current) {
+          drawLiveOverlay(overlayRef.current, videoRef.current, updatedSlots);
+        }
+
+        await delay(150);
+      }
+    } catch {
+      if (liveActiveRef.current) {
+        setErrorMsg(t.ocrScanError);
+        stopStream();
+      }
+    }
+  }
+
+  async function handleStartLiveScan() {
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
@@ -131,6 +373,12 @@ export function OcrScannerPanel({
     }
 
     setErrorMsg(null);
+    slotsRef.current = [];
+    setLiveSlots([]);
+    lastFrameRef.current = null;
+    setZoom(1);
+    zoomRef.current = 1;
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -140,12 +388,39 @@ export function OcrScannerPanel({
         },
         audio: false,
       });
+
+      const track = stream.getVideoTracks()[0];
+      let hwZoom = false;
+      if (track && typeof track.getCapabilities === 'function') {
+        try {
+          const caps = track.getCapabilities() as ExtendedTrackCapabilities;
+          if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1.2) {
+            hwZoom = true;
+          }
+          if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+            const focusConstraint: ExtendedTrackConstraintSet = { focusMode: 'continuous' };
+            void track.applyConstraints({ advanced: [focusConstraint] }).catch(() => {});
+          }
+        } catch {
+          // ignore unsupported capability queries
+        }
+      }
+
       streamRef.current = stream;
+      hardwareZoomRef.current = hwZoom;
+      setHasHardwareZoom(hwZoom);
+      liveActiveRef.current = true;
       setLiveCameraOpen(true);
-      setTimeout(() => {
+
+      window.setTimeout(() => {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          void videoRef.current.play();
+          void videoRef.current.play().then(() => {
+            if (overlayRef.current && videoRef.current) {
+              drawLiveOverlay(overlayRef.current, videoRef.current, []);
+            }
+            void runLiveLoop();
+          });
         }
       }, 40);
     } catch {
@@ -153,29 +428,29 @@ export function OcrScannerPanel({
     }
   }
 
-  function handleCaptureLiveFrame() {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth || !video.videoHeight) return;
+  function handleResetLive() {
+    slotsRef.current = [];
+    setLiveSlots([]);
+    if (overlayRef.current && videoRef.current) {
+      drawLiveOverlay(overlayRef.current, videoRef.current, []);
+    }
+  }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
+  function handleUseLiveSessions() {
+    const slots = slotsRef.current;
+    const lastCanvas = lastFrameRef.current;
     stopStream();
-    canvas.toBlob(
-      (blob) => {
-        if (blob) {
-          setTopCrop(0);
-          setBottomCrop(0);
-          void runScan(blob, 0, 0);
-        }
-      },
-      'image/jpeg',
-      0.92,
-    );
+
+    if (slots.length === 0) return;
+
+    const targetSize = lastCanvas
+      ? { width: lastCanvas.width, height: lastCanvas.height }
+      : { width: 1080, height: 1920 };
+    const detected = accumulatorToDetectedSessions(slots, targetSize);
+    const preview = lastCanvas ? renderAnnotatedPreview(lastCanvas, detected) : '';
+
+    setSourceBlob(null);
+    applyDetectedSessions(detected, preview);
   }
 
   function toggleSelect(id: string) {
@@ -213,7 +488,9 @@ export function OcrScannerPanel({
     const num = Number(raw);
     if (!Number.isFinite(num)) return;
     setSessions((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, minutes: Math.max(1, Math.min(120, Math.round(num))) } : s)),
+      prev.map((s) =>
+        s.id === id ? { ...s, minutes: Math.max(1, Math.min(120, Math.round(num))) } : s,
+      ),
     );
   }
 
@@ -274,71 +551,142 @@ export function OcrScannerPanel({
         className="hidden"
       />
 
-      {/* Live Camera Viewfinder */}
+      {/* Live Continuous Scan Viewfinder */}
       {liveCameraOpen ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="relative overflow-hidden rounded-2xl bg-slate-950">
             <video
               ref={videoRef}
               playsInline
               muted
-              className="h-72 w-full object-cover"
+              className="h-80 w-full object-cover transition-transform duration-150"
+              style={!hasHardwareZoom && zoom > 1 ? { transform: `scale(${zoom})` } : undefined}
             />
-            <div className="pointer-events-none absolute inset-4 rounded-xl border-2 border-dashed border-emerald-400/80" />
+            <canvas
+              ref={overlayRef}
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            />
+            <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-900/75 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                {liveStatus === 'loading' ? t.ocrLoadingEngine : t.ocrLiveScanning}
+              </span>
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+
+          {/* Zoom Controls (hardware zoom when available, centered digital crop otherwise) */}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+            <span className="text-[11px] font-extrabold text-slate-600">{t.ocrZoomLabel}</span>
+            <div className="flex items-center gap-1" dir="ltr">
+              {ZOOM_PRESETS.map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => void applyZoom(z)}
+                  className={`h-7 rounded-lg px-2.5 text-xs font-extrabold transition active:scale-95 ${
+                    zoom === z
+                      ? 'bg-slate-900 text-white'
+                      : 'border border-slate-200 bg-white text-slate-700'
+                  }`}
+                >
+                  {z}×
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Hint or Live Accumulated Pills Tray */}
+          {liveSlots.length === 0 ? (
+            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-[11px] font-semibold text-emerald-900">
+              {t.ocrLiveHint}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5" dir="ltr">
+              {liveSlots.map((slot) => (
+                <span
+                  key={slot.id}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-extrabold tabular-nums ${
+                    slot.isDuplicate
+                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                      : slot.locked
+                        ? 'border-emerald-500 bg-emerald-100 text-emerald-900'
+                        : 'border-amber-300 bg-amber-50 text-amber-800'
+                  }`}
+                >
+                  {slot.locked && <Check className="h-3 w-3 text-emerald-700" />}
+                  <span>{formatMinutesShort(slot.minutes)}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Live Actions */}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleUseLiveSessions}
+              disabled={liveSlots.length === 0}
+              className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-extrabold text-white shadow-sm transition active:scale-95 disabled:opacity-40"
+            >
+              <Check className="h-4 w-4" />
+              <span>{t.ocrUseDetected(liveSlots.length)}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetLive}
+              disabled={liveSlots.length === 0}
+              className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 disabled:opacity-40"
+              aria-label={t.ocrResetLive}
+              title={t.ocrResetLive}
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+
             <button
               type="button"
               onClick={stopStream}
-              className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-700"
+              className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-extrabold text-slate-700"
+              aria-label={t.close}
             >
               <X className="h-4 w-4" />
-              <span>{t.ocrCancelCamera}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCaptureLiveFrame}
-              className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-extrabold text-white"
-            >
-              <Camera className="h-4 w-4" />
-              <span>{t.ocrCapture}</span>
             </button>
           </div>
         </div>
       ) : (
         /* Capture Controls */
         <div className="space-y-2">
-          <button
-            type="button"
-            disabled={scanning}
-            onClick={() => cameraInputRef.current?.click()}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-sm font-extrabold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-50"
-          >
-            <Camera className="h-5 w-5" />
-            <span>{hasScanned ? t.ocrRetake : t.ocrTakePhoto}</span>
-          </button>
-
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={scanning}
-              onClick={() => galleryInputRef.current?.click()}
-              className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition active:scale-95 disabled:opacity-50"
+              onClick={() => void handleStartLiveScan()}
+              className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-sm font-extrabold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-50"
             >
-              <ImageIcon className="h-4 w-4" />
-              <span>{t.ocrPickImage}</span>
+              <ScanLine className="h-5 w-5" />
+              <span>{t.ocrLiveScan}</span>
             </button>
 
             <button
               type="button"
               disabled={scanning}
-              onClick={() => void handleOpenLiveCamera()}
-              className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition active:scale-95 disabled:opacity-50"
+              onClick={() => cameraInputRef.current?.click()}
+              className="flex h-12 items-center justify-center gap-2 rounded-2xl border-2 border-emerald-600 bg-white text-sm font-extrabold text-emerald-700 transition active:scale-[0.98] disabled:opacity-50"
             >
-              <Video className="h-4 w-4" />
-              <span>{t.ocrLiveCamera}</span>
+              <Camera className="h-5 w-5" />
+              <span>{hasScanned ? t.ocrRetake : t.ocrTakePhoto}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={() => galleryInputRef.current?.click()}
+            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition active:scale-95 disabled:opacity-50"
+          >
+            <ImageIcon className="h-4 w-4" />
+            <span>{t.ocrPickImage}</span>
+          </button>
         </div>
       )}
 
@@ -349,13 +697,11 @@ export function OcrScannerPanel({
         </div>
       )}
 
-      {/* Scanning Progress */}
+      {/* Still-Photo Scanning Progress */}
       {scanning && (
         <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
           <div className="flex items-center justify-between text-xs font-extrabold text-emerald-900">
-            <span>
-              {progress.progress < 0.36 ? t.ocrLoadingEngine : t.ocrScanning}
-            </span>
+            <span>{progress.progress < 0.36 ? t.ocrLoadingEngine : t.ocrScanning}</span>
             <span className="tabular-nums">{Math.round(progress.progress * 100)}%</span>
           </div>
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-emerald-200/70">
@@ -367,10 +713,9 @@ export function OcrScannerPanel({
         </div>
       )}
 
-      {/* Results Area */}
-      {!scanning && hasScanned && (
+      {/* Results Area (hidden while live viewfinder is open) */}
+      {!liveCameraOpen && !scanning && hasScanned && (
         <div className="space-y-3">
-          {/* Annotated Preview */}
           {previewUrl && (
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-900/5">
               <img
@@ -381,7 +726,7 @@ export function OcrScannerPanel({
             </div>
           )}
 
-          {/* Optional Crop Trim & Re-scan */}
+          {/* Optional Crop Trim & Re-scan (for still photo scans) */}
           {sourceBlob && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
               <button
@@ -441,7 +786,6 @@ export function OcrScannerPanel({
             </div>
           )}
 
-          {/* Zero results tip */}
           {sessions.length === 0 ? (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
               <div className="text-sm font-extrabold text-amber-900">{t.ocrNoResultsTitle}</div>
@@ -469,7 +813,6 @@ export function OcrScannerPanel({
                 )}
               </div>
 
-              {/* Editable Session Checklist */}
               <div className="space-y-1.5">
                 {sessions.map((s, idx) => {
                   const checked = selectedIds.has(s.id);
@@ -501,7 +844,6 @@ export function OcrScannerPanel({
                         {idx + 1}
                       </span>
 
-                      {/* Inline minutes editor */}
                       <div className="flex items-center gap-1" dir="ltr">
                         <button
                           type="button"
@@ -566,7 +908,6 @@ export function OcrScannerPanel({
             </div>
           )}
 
-          {/* Add Missing Session Mini-Row */}
           <div className="flex items-center gap-2">
             <input
               type="number"
@@ -589,7 +930,6 @@ export function OcrScannerPanel({
             </button>
           </div>
 
-          {/* Confirm Batch Add */}
           {selectedSessions.length > 0 && (
             <button
               type="button"

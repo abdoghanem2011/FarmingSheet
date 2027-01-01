@@ -118,41 +118,34 @@ function pageToPassInput(page: Page): OcrPassInput {
   return { lines, words };
 }
 
-export interface ScanOptions {
-  topCropRatio?: number;
-  bottomCropRatio?: number;
+export interface CanvasScanOptions {
+  generatePreview?: boolean;
   onProgress?: (progress: OcrProgress) => void;
 }
 
-export async function scanMinuteDataImage(
-  blob: Blob,
+/**
+ * Core dual-stage OCR runner shared by still photos and live video frames:
+ * - Pass A: full-page bgdiv scan (SPARSE_TEXT) for cutoff, captions, and fallback durations
+ * - Pass B: caption-guided pill-interior scan (SINGLE_BLOCK) with t35 core threshold
+ */
+export async function scanMinuteDataCanvas(
+  sourceCanvas: HTMLCanvasElement,
   existingSessions: SessionEntry[],
-  options: ScanOptions = {},
+  options: CanvasScanOptions = {},
 ): Promise<OcrScanOutput> {
   const startTime = performance.now();
   const report = options.onProgress;
-
-  report?.({ status: 'loading', progress: 0.05 });
+  const generatePreview = options.generatePreview ?? true;
 
   try {
     const { PSM } = await import('tesseract.js');
-    const img = await loadImageFromBlob(blob);
-    const sourceCanvas = renderCroppedSourceCanvas(img, {
-      minWidth: 1080,
-      maxWidth: 1280,
-      topCropRatio: options.topCropRatio ?? 0,
-      bottomCropRatio: options.bottomCropRatio ?? 0,
-    });
-
     const worker = await getWorker((m) => {
       const scaled =
         m.status === 'recognizing text' ? 0.32 : Math.min(0.32, 0.05 + m.progress * 0.27);
       report?.({ status: m.status, progress: scaled });
     });
 
-    // Pass A: Full-page background-subtracted pass (SPARSE_TEXT, no whitelist)
-    // Finds "All sessions" cutoff, every caption ("Will retry", "Dec 23 · 9:09 AM"),
-    // and fallback durations (e.g. bottom-row tiles whose captions are off-screen).
+    // Pass A: Full-page background-subtracted pass
     report?.({ status: 'recognizing text', progress: 0.36 });
     const { bgDivCanvas, invGray, width, height } = preprocessBgDivCanvas(sourceCanvas);
 
@@ -160,26 +153,30 @@ export async function scanMinuteDataImage(
       tessedit_pageseg_mode: PSM.SPARSE_TEXT,
       tessedit_char_whitelist: '',
       preserve_interword_spaces: '1',
+      user_defined_dpi: '300',
     });
 
-    activeLogger = (m) => {
-      if (m.status === 'recognizing text') {
-        report?.({ status: m.status, progress: 0.36 + m.progress * 0.26 });
-      }
-    };
+    activeLogger = report
+      ? (m) => {
+          if (m.status === 'recognizing text') {
+            report({ status: m.status, progress: 0.36 + m.progress * 0.26 });
+          }
+        }
+      : null;
+
     const fullRes = await worker.recognize(bgDivCanvas, {}, { blocks: true, text: true });
     const fullPass = pageToPassInput(fullRes.data);
 
     const cutoffY = findHeaderCutoffY(fullPass.lines);
     const captions = extractCaptionsFromPass(fullPass, cutoffY, { width, height });
 
-    // Pass B: Caption-guided pill-interior extraction (SINGLE_BLOCK, no whitelist)
-    // Strips capsule borders & OLED bloom halos so 5, 3, and 1h stay crisp and open.
+    // Pass B: Caption-guided pill-interior extraction
     const pillResults: PillAnchoredResult[] = [];
     if (captions.length > 0) {
       await worker.setParameters({
         tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
         tessedit_char_whitelist: '',
+        user_defined_dpi: '300',
       });
       activeLogger = null;
 
@@ -218,7 +215,7 @@ export async function scanMinuteDataImage(
       pillResults,
     );
 
-    const previewUrl = renderAnnotatedPreview(sourceCanvas, sessions);
+    const previewUrl = generatePreview ? renderAnnotatedPreview(sourceCanvas, sessions) : '';
     report?.({ status: 'done', progress: 1 });
 
     return {
@@ -231,4 +228,37 @@ export async function scanMinuteDataImage(
   } finally {
     activeLogger = null;
   }
+}
+
+export async function scanLiveFrameCanvas(
+  frameCanvas: HTMLCanvasElement,
+  existingSessions: SessionEntry[],
+): Promise<OcrScanOutput> {
+  return scanMinuteDataCanvas(frameCanvas, existingSessions, { generatePreview: false });
+}
+
+export interface ScanOptions {
+  topCropRatio?: number;
+  bottomCropRatio?: number;
+  onProgress?: (progress: OcrProgress) => void;
+}
+
+export async function scanMinuteDataImage(
+  blob: Blob,
+  existingSessions: SessionEntry[],
+  options: ScanOptions = {},
+): Promise<OcrScanOutput> {
+  options.onProgress?.({ status: 'loading', progress: 0.05 });
+  const img = await loadImageFromBlob(blob);
+  const sourceCanvas = renderCroppedSourceCanvas(img, {
+    minWidth: 1080,
+    maxWidth: 1280,
+    topCropRatio: options.topCropRatio ?? 0,
+    bottomCropRatio: options.bottomCropRatio ?? 0,
+  });
+
+  return scanMinuteDataCanvas(sourceCanvas, existingSessions, {
+    generatePreview: true,
+    onProgress: options.onProgress,
+  });
 }

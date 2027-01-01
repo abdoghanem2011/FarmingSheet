@@ -73,6 +73,13 @@ export interface Translations {
   ocrTakePhoto: string;
   ocrPickImage: string;
   ocrLiveCamera: string;
+  ocrLiveScan: string;
+  ocrLiveScanning: string;
+  ocrLiveHint: string;
+  ocrUseDetected: (count: number) => string;
+  ocrResetLive: string;
+  ocrZoomLabel: string;
+  ocrLockedBadge: string;
   ocrCapture: string;
   ocrCancelCamera: string;
   ocrCameraError: string;
@@ -244,6 +251,13 @@ export const translations: Record<Language, Translations> = {
     ocrTakePhoto: 'تصوير الشاشة',
     ocrPickImage: 'اختيار صورة',
     ocrLiveCamera: 'كاميرا مباشرة',
+    ocrLiveScan: 'مسح مباشر',
+    ocrLiveScanning: 'جاري المسح المباشر...',
+    ocrLiveHint: 'حرّك الهاتف أو أمِله لتقليل الانعكاس حتى تثبت الجلسات باللون الأخضر.',
+    ocrUseDetected: (count) => `استخدام ${count} جلسات`,
+    ocrResetLive: 'مسح الكل',
+    ocrZoomLabel: 'تكبير',
+    ocrLockedBadge: 'مثبّت',
     ocrCapture: 'التقاط',
     ocrCancelCamera: 'إغلاق الكاميرا',
     ocrCameraError: 'تعذر فتح الكاميرا — استخدم "تصوير الشاشة"',
@@ -412,6 +426,13 @@ export const translations: Record<Language, Translations> = {
     ocrTakePhoto: 'Take Photo',
     ocrPickImage: 'Pick Image',
     ocrLiveCamera: 'Live Camera',
+    ocrLiveScan: 'Live Scan',
+    ocrLiveScanning: 'Scanning live...',
+    ocrLiveHint: 'Tilt slightly away from glare until session pills lock in green.',
+    ocrUseDetected: (count) => `Use ${count} Sessions`,
+    ocrResetLive: 'Reset',
+    ocrZoomLabel: 'Zoom',
+    ocrLockedBadge: 'Locked',
     ocrCapture: 'Capture',
     ocrCancelCamera: 'Close Camera',
     ocrCameraError: 'Camera unavailable — use "Take Photo" instead',

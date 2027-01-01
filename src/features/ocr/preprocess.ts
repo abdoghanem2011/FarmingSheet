@@ -540,3 +540,97 @@ export function renderAnnotatedPreview(
 
   return preview.toDataURL('image/jpeg', 0.85);
 }
+
+/**
+ * Fast strided gradient-energy sharpness score over the central 70% of a canvas (~1-2ms).
+ * Used during live scanning to pick the sharpest frame across a brief burst and skip hand shake.
+ */
+export function computeSharpnessScore(canvas: HTMLCanvasElement): number {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return 0;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w < 16 || h < 16) return 0;
+
+  const x0 = Math.floor(w * 0.15);
+  const y0 = Math.floor(h * 0.15);
+  const cw = Math.floor(w * 0.7);
+  const ch = Math.floor(h * 0.7);
+
+  const img = ctx.getImageData(x0, y0, cw, ch);
+  const d = img.data;
+  const step = 4;
+  let energy = 0;
+  let samples = 0;
+
+  for (let y = 0; y < ch - step; y += step) {
+    const row = y * cw * 4;
+    const rowDown = (y + step) * cw * 4;
+    for (let x = 0; x < cw - step; x += step) {
+      const idx = row + x * 4;
+      const idxRight = idx + step * 4;
+      const idxDown = rowDown + x * 4;
+
+      const lum = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+      const lumR = 0.299 * d[idxRight] + 0.587 * d[idxRight + 1] + 0.114 * d[idxRight + 2];
+      const lumD = 0.299 * d[idxDown] + 0.587 * d[idxDown + 1] + 0.114 * d[idxDown + 2];
+
+      const gx = lumR - lum;
+      const gy = lumD - lum;
+      energy += gx * gx + gy * gy;
+      samples++;
+    }
+  }
+
+  return samples > 0 ? energy / samples : 0;
+}
+
+export interface VideoFrameOptions {
+  softwareZoom?: number;
+  minWidth?: number;
+  maxWidth?: number;
+}
+
+/**
+ * Grabs a frame from an active <video> element with optional centered digital zoom,
+ * sized for fast live OCR scans (~1-1.5s per pass on Android Chrome and iPhone Safari).
+ */
+export function captureVideoFrameCanvas(
+  video: HTMLVideoElement,
+  opts: VideoFrameOptions = {},
+): HTMLCanvasElement | null {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return null;
+
+  const zoom = Math.max(1, Math.min(4, opts.softwareZoom ?? 1));
+  const minWidth = opts.minWidth ?? 960;
+  const maxWidth = opts.maxWidth ?? 1120;
+
+  const cropW = vw / zoom;
+  const cropH = vh / zoom;
+  const cropX = (vw - cropW) / 2;
+  const cropY = (vh - cropH) / 2;
+
+  let scale = 1;
+  if (cropW > maxWidth) {
+    scale = maxWidth / cropW;
+  } else if (minWidth > 0 && cropW < minWidth) {
+    scale = minWidth / cropW;
+  }
+
+  const dstW = Math.max(1, Math.round(cropW * scale));
+  const dstH = Math.max(1, Math.round(cropH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = dstW;
+  canvas.height = dstH;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, dstW, dstH);
+  return canvas;
+}
