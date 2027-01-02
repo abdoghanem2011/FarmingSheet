@@ -1,4 +1,4 @@
-import type { Sheet, WorkerRecord } from '../types/models';
+import type { SessionEntry, Sheet, WorkerRecord } from '../types/models';
 
 const EASTERN_ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -244,4 +244,44 @@ export function getTodayIsoDate(): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+export function findActivePhoneConflict(
+  workers: WorkerRecord[],
+  phoneId: string,
+  excludeWorkerId?: string,
+): WorkerRecord | undefined {
+  const cleaned = cleanPhoneId(phoneId);
+  if (!cleaned) return undefined;
+  return workers.find(
+    (w) => !w.isFinished && w.id !== excludeWorkerId && cleanPhoneId(w.phoneId) === cleaned,
+  );
+}
+
+export function findFinishedPhoneHolders(
+  workers: WorkerRecord[],
+  phoneId: string,
+  excludeWorkerId?: string,
+): WorkerRecord[] {
+  const cleaned = cleanPhoneId(phoneId);
+  if (!cleaned) return [];
+  return workers.filter(
+    (w) => w.isFinished && w.id !== excludeWorkerId && cleanPhoneId(w.phoneId) === cleaned,
+  );
+}
+
+/**
+ * Aggregates all sessions logged on a given phone ID across every holder (finished + active)
+ * so cross-worker OCR duplicate detection flags sessions from earlier holders too.
+ */
+export function getSessionsForPhoneId(workers: WorkerRecord[], phoneId: string): SessionEntry[] {
+  const cleaned = cleanPhoneId(phoneId);
+  if (!cleaned) return [];
+  const all: SessionEntry[] = [];
+  for (const w of workers) {
+    if (cleanPhoneId(w.phoneId) === cleaned) {
+      all.push(...w.sessions);
+    }
+  }
+  return all;
 }

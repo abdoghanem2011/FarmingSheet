@@ -34,6 +34,7 @@ import {
   formatMinutesLocalized,
   generateId,
   getPhoneIdPrefixGroup,
+  getSessionsForPhoneId,
   getSheetTotals,
 } from './utils/calculations';
 
@@ -48,6 +49,7 @@ export function App() {
   const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [activeWorkerId, setActiveWorkerId] = useState<string | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [prefillPhoneId, setPrefillPhoneId] = useState('');
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isSheetsOpen, setIsSheetsOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -141,6 +143,11 @@ export function App() {
     return activeSheet.workers.find((w) => w.id === activeWorkerId) ?? null;
   }, [activeSheet, activeWorkerId]);
 
+  const activePhoneSessions = useMemo(() => {
+    if (!activeSheet || !activeWorker) return [];
+    return getSessionsForPhoneId(activeSheet.workers, activeWorker.phoneId);
+  }, [activeSheet, activeWorker]);
+
   // Reset selected group filter if it becomes empty
   useEffect(() => {
     if (selectedGroup !== 'all' && !prefixGroups.some((g) => g.key === selectedGroup)) {
@@ -180,9 +187,18 @@ export function App() {
     });
   }
 
-  function handleAddWorker(params: { phoneId: string; name: string; notes: string }) {
+  function handleAddWorker(params: {
+    phoneId: string;
+    name: string;
+    notes: string;
+    finishExistingWorkerId?: string;
+  }) {
     if (!activeSheet) return;
     const timestamp = Date.now();
+    const prevHolder = params.finishExistingWorkerId
+      ? activeSheet.workers.find((w) => w.id === params.finishExistingWorkerId)
+      : undefined;
+
     const newWorker: WorkerRecord = {
       id: generateId('wrk'),
       phoneId: params.phoneId,
@@ -199,11 +215,36 @@ export function App() {
 
     mutateActiveSheet((s) => ({
       ...s,
-      workers: [...s.workers, newWorker],
+      workers: [
+        ...s.workers.map((w) =>
+          w.id === params.finishExistingWorkerId
+            ? { ...w, isFinished: true, pausedAt: timestamp }
+            : w,
+        ),
+        newWorker,
+      ],
     }));
 
     void upsertRosterName(params.name).then(setRoster);
-    showToast(t.workerAddedToast(params.phoneId, params.name));
+    if (prevHolder) {
+      showToast(t.handOverToast(params.phoneId, prevHolder.name, params.name));
+    } else {
+      showToast(t.workerAddedToast(params.phoneId, params.name));
+    }
+  }
+
+  function handleHandOverPhone(worker: WorkerRecord) {
+    const timestamp = Date.now();
+    mutateActiveSheet((s) => ({
+      ...s,
+      workers: s.workers.map((w) =>
+        w.id === worker.id ? { ...w, isFinished: true, pausedAt: timestamp } : w,
+      ),
+    }));
+    setNow(timestamp);
+    setActiveWorkerId(null);
+    setPrefillPhoneId(worker.phoneId);
+    setIsAddOpen(true);
   }
 
   function handleAddSession(workerId: string, minutes: number) {
@@ -573,10 +614,14 @@ export function App() {
 
       <QuickAddWorkerModal
         isOpen={isAddOpen}
+        initialPhoneId={prefillPhoneId}
         existingWorkers={activeSheet.workers}
         roster={roster}
         t={t}
-        onClose={() => setIsAddOpen(false)}
+        onClose={() => {
+          setIsAddOpen(false);
+          setPrefillPhoneId('');
+        }}
         onAddWorker={handleAddWorker}
       />
 
@@ -584,6 +629,7 @@ export function App() {
         sheet={activeSheet}
         worker={activeWorker}
         existingWorkers={activeSheet.workers}
+        allPhoneSessions={activePhoneSessions}
         now={now}
         lang={settings.language}
         t={t}
@@ -595,6 +641,7 @@ export function App() {
         onUpdateNotes={handleUpdateNotes}
         onUpdateWorkerInfo={handleUpdateWorkerInfo}
         onToggleFinished={handleToggleFinished}
+        onHandOverPhone={handleHandOverPhone}
         onResetTimer={handleResetTimer}
         onDeleteWorker={handleDeleteWorker}
       />

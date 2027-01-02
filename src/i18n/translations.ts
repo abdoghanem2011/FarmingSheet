@@ -28,8 +28,14 @@ export interface Translations {
   noWorkersSubtitle: string;
   allLoggedInRound: string;
   finished: string;
+  finishedSection: string;
   markFinished: string;
   resumeWorker: string;
+  handOverPhone: string;
+  handOverConflict: (phoneId: string, prevName: string) => string;
+  handOverConfirmBtn: (prevName: string) => string;
+  handOverToast: (phoneId: string, prevName: string, nextName: string) => string;
+  reusedIdInfo: (names: string) => string;
   paid: string;
   unpaid: string;
   paidSummary: (paid: number, total: number, remaining: number, currency: string) => string;
@@ -207,8 +213,15 @@ export const translations: Record<Language, Translations> = {
     noWorkersSubtitle: 'ابدأ بإضافة رقم التليفون (ID) واسم العامل لتسجيل الوقت بسرعة.',
     allLoggedInRound: 'تم تسجيل جميع العمال في هذه الجولة 🎉',
     finished: 'انتهى',
+    finishedSection: 'انتهى عملهم',
     markFinished: 'إنهاء العمل',
     resumeWorker: 'استئناف',
+    handOverPhone: 'تسليم الهاتف',
+    handOverConflict: (phoneId, prevName) => `الهاتف ${phoneId} نشط حالياً مع "${prevName}"`,
+    handOverConfirmBtn: (prevName) => `إنهاء "${prevName}" وتسليم الهاتف`,
+    handOverToast: (phoneId, prevName, nextName) =>
+      `تم تسليم ${phoneId} من ${prevName} إلى ${nextName}`,
+    reusedIdInfo: (names) => `كان سابقاً مع: ${names} (انتهى)`,
     paid: 'مدفوع',
     unpaid: 'غير مدفوع',
     paidSummary: (paid, total, remaining, currency) =>
@@ -382,8 +395,15 @@ export const translations: Record<Language, Translations> = {
     noWorkersSubtitle: 'Add each phone ID and worker name to start tracking minutes fast.',
     allLoggedInRound: 'Everyone logged in this round 🎉',
     finished: 'Finished',
+    finishedSection: 'Finished Shift',
     markFinished: 'Finish Shift',
     resumeWorker: 'Resume',
+    handOverPhone: 'Hand Over Phone',
+    handOverConflict: (phoneId, prevName) => `Phone ${phoneId} is currently active with "${prevName}"`,
+    handOverConfirmBtn: (prevName) => `Finish "${prevName}" & Hand Over`,
+    handOverToast: (phoneId, prevName, nextName) =>
+      `Handed ${phoneId} from ${prevName} to ${nextName}`,
+    reusedIdInfo: (names) => `Previously with: ${names} (Finished)`,
     paid: 'Paid',
     unpaid: 'Unpaid',
     paidSummary: (paid, total, remaining, currency) =>

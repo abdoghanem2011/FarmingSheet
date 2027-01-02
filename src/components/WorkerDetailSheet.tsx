@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import {
+  ArrowRightLeft,
   Camera,
   Check,
   Clock,
@@ -20,6 +21,7 @@ import type { Translations } from '../i18n/translations';
 import type { Language, SessionEntry, Sheet, WorkerRecord } from '../types/models';
 import {
   cleanPhoneId,
+  findActivePhoneConflict,
   formatHours,
   formatMinutesLocalized,
   formatMinutesShort,
@@ -46,6 +48,7 @@ interface WorkerDetailSheetProps {
   sheet: Sheet;
   worker: WorkerRecord | null;
   existingWorkers: WorkerRecord[];
+  allPhoneSessions: SessionEntry[];
   now: number;
   lang: Language;
   t: Translations;
@@ -59,6 +62,7 @@ interface WorkerDetailSheetProps {
   onUpdateNotes: (workerId: string, notes: string) => void;
   onUpdateWorkerInfo: (workerId: string, phoneId: string, name: string) => string | null;
   onToggleFinished: (workerId: string) => void;
+  onHandOverPhone: (worker: WorkerRecord) => void;
   onResetTimer: (workerId: string) => void;
   onDeleteWorker: (workerId: string) => void;
 }
@@ -67,6 +71,7 @@ export function WorkerDetailSheet({
   sheet,
   worker,
   existingWorkers,
+  allPhoneSessions,
   now,
   lang,
   t,
@@ -79,6 +84,7 @@ export function WorkerDetailSheet({
   onUpdateNotes,
   onUpdateWorkerInfo,
   onToggleFinished,
+  onHandOverPhone,
   onResetTimer,
   onDeleteWorker,
 }: WorkerDetailSheetProps) {
@@ -154,12 +160,12 @@ export function WorkerDetailSheet({
       setInfoError(t.errPhoneIdRequired);
       return;
     }
-    const dup = existingWorkers.find(
-      (w) => w.id !== worker.id && cleanPhoneId(w.phoneId) === cleaned,
-    );
-    if (dup) {
-      setInfoError(t.errDuplicatePhoneId(dup.name));
-      return;
+    if (!worker.isFinished) {
+      const dup = findActivePhoneConflict(existingWorkers, cleaned, worker.id);
+      if (dup) {
+        setInfoError(t.errDuplicatePhoneId(dup.name));
+        return;
+      }
     }
     if (!trimmed) {
       setInfoError(t.errNameRequired);
@@ -344,7 +350,7 @@ export function WorkerDetailSheet({
           {activeTab === 'scan' ? (
             ocrSlot ?? (
               <OcrScannerPanel
-                existingSessions={worker.sessions}
+                existingSessions={allPhoneSessions}
                 hourlyRate={sheet.hourlyRate}
                 lang={lang}
                 t={t}
@@ -577,29 +583,42 @@ export function WorkerDetailSheet({
             />
           </div>
 
-          {/* Secondary Actions: Finish Shift / Delete Worker */}
-          <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3 pb-1">
-            <button
-              type="button"
-              onClick={() => onToggleFinished(worker.id)}
-              className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition active:scale-95 ${
-                worker.isFinished
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              {worker.isFinished ? (
-                <>
-                  <Play className="h-3.5 w-3.5" />
-                  <span>{t.resumeWorker}</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="h-3.5 w-3.5" />
-                  <span>{t.markFinished}</span>
-                </>
+          {/* Secondary Actions: Finish Shift / Hand Over / Delete Worker */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 pb-1">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onToggleFinished(worker.id)}
+                className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition active:scale-95 ${
+                  worker.isFinished
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {worker.isFinished ? (
+                  <>
+                    <Play className="h-3.5 w-3.5" />
+                    <span>{t.resumeWorker}</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="h-3.5 w-3.5" />
+                    <span>{t.markFinished}</span>
+                  </>
+                )}
+              </button>
+
+              {!worker.isFinished && (
+                <button
+                  type="button"
+                  onClick={() => onHandOverPhone(worker)}
+                  className="flex h-10 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-extrabold text-amber-800 transition active:scale-95 hover:bg-amber-100"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  <span>{t.handOverPhone}</span>
+                </button>
               )}
-            </button>
+            </div>
 
             {!confirmDelete ? (
               <button

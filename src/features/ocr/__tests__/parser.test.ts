@@ -166,4 +166,34 @@ describe('OCR parser', () => {
     expect(sessions.map((s) => s.minutes)).toEqual([120, 54]);
     expect(sessions.map((s) => s.appTimestampLabel)).toEqual(['Will retry', 'Dec 23 · 8:15 AM']);
   });
+
+  it('flags OCR duplicates logged by an earlier finished holder of the same phone ID', () => {
+    const imgSize = { width: 1080, height: 1920 };
+    const earlierHolderSessions: SessionEntry[] = [
+      {
+        id: 'prev_1',
+        minutes: 81,
+        recordedAt: 1,
+        round: 1,
+        source: 'ocr',
+        appTimestampLabel: 'Dec 23 · 8:15 AM',
+      },
+    ];
+    const passB = [
+      {
+        rawText: '1h 21m',
+        confidence: 90,
+        bbox: { x0: 80, y0: 400, x1: 200, y1: 440 },
+        caption: { label: 'Dec 23 · 8:15 AM', dateGroup: 'Dec 23', isWillRetry: false },
+      },
+      {
+        rawText: '1h 6m',
+        confidence: 92,
+        bbox: { x0: 400, y0: 400, x1: 520, y1: 440 },
+        caption: { label: 'Dec 23 · 10:30 AM', dateGroup: 'Dec 23', isWillRetry: false },
+      },
+    ];
+    const sessions = extractSessionsFromOcr([{ words: [], lines: [] }], imgSize, earlierHolderSessions, passB);
+    expect(sessions.map((s) => s.isDuplicate)).toEqual([true, false]);
+  });
 });

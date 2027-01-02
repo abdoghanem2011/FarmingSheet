@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, Plus, Smartphone } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, Pause, Plus, Smartphone } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { Language, SortMode, WorkerRecord } from '../types/models';
 import {
@@ -45,18 +45,23 @@ export function WorkerGrid({
   onResetFilter,
 }: WorkerGridProps) {
   const [loggedExpanded, setLoggedExpanded] = useState(true);
+  const [finishedExpanded, setFinishedExpanded] = useState(false);
 
-  const { activeWorkers, loggedWorkers } = useMemo(() => {
+  const { activeWorkers, loggedWorkers, finishedWorkers } = useMemo(() => {
     if (sortMode === 'payout') {
       return {
         activeWorkers: sortWorkersByPhoneId(workers),
         loggedWorkers: [] as WorkerRecord[],
+        finishedWorkers: [] as WorkerRecord[],
       };
     }
     const active: WorkerRecord[] = [];
     const logged: WorkerRecord[] = [];
+    const finished: WorkerRecord[] = [];
     for (const w of workers) {
-      if (w.lastLoggedRound >= currentRound) {
+      if (w.isFinished) {
+        finished.push(w);
+      } else if (w.lastLoggedRound >= currentRound) {
         logged.push(w);
       } else {
         active.push(w);
@@ -67,23 +72,23 @@ export function WorkerGrid({
       return {
         activeWorkers: active,
         loggedWorkers: logged,
+        finishedWorkers: finished,
       };
     }
 
     if (sortMode === 'waiting') {
-      active.sort((a, b) => {
-        if (a.isFinished !== b.isFinished) return a.isFinished ? 1 : -1;
-        return getElapsedMinutes(b, now) - getElapsedMinutes(a, now);
-      });
+      active.sort((a, b) => getElapsedMinutes(b, now) - getElapsedMinutes(a, now));
       return {
         activeWorkers: active,
         loggedWorkers: sortWorkersByPhoneId(logged),
+        finishedWorkers: sortWorkersByPhoneId(finished),
       };
     }
 
     return {
       activeWorkers: sortWorkersByPhoneId(active),
       loggedWorkers: sortWorkersByPhoneId(logged),
+      finishedWorkers: sortWorkersByPhoneId(finished),
     };
   }, [workers, sortMode, currentRound, now]);
 
@@ -272,6 +277,52 @@ export function WorkerGrid({
           )}
         </section>
       )}
+
+      {/* Finished Shift Section (separate so reused phone IDs don't clash with active holders) */}
+      {finishedWorkers.length > 0 && (() => {
+        const showFinished =
+          finishedExpanded || (activeWorkers.length === 0 && loggedWorkers.length === 0);
+        return (
+          <section className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setFinishedExpanded((prev) => !prev)}
+              className="flex w-full items-center gap-2 rounded-xl bg-slate-200/80 px-3 py-2 text-xs font-extrabold text-slate-600"
+            >
+              <Pause className="h-4 w-4 text-slate-500" />
+              <span>
+                {t.finishedSection} ({finishedWorkers.length})
+              </span>
+              <span className="ms-auto">
+                {showFinished ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </span>
+            </button>
+
+            {showFinished && (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 opacity-80">
+                {finishedWorkers.map((w) => (
+                  <WorkerCard
+                    key={w.id}
+                    worker={w}
+                    hourlyRate={hourlyRate}
+                    currentRound={currentRound}
+                    sortMode={sortMode}
+                    now={now}
+                    lang={lang}
+                    t={t}
+                    onOpen={onOpenWorker}
+                    onTogglePaid={onTogglePaid}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 }

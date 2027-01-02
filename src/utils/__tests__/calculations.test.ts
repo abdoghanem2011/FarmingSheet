@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Sheet, WorkerRecord } from '../../types/models';
 import {
+  findActivePhoneConflict,
+  findFinishedPhoneHolders,
   formatHours,
   formatMinutesShort,
   getElapsedMinutes,
   getPhoneIdPrefixGroup,
+  getSessionsForPhoneId,
   getSheetTotals,
   getWorkerAmountRounded,
   getWorkerHours,
@@ -163,5 +166,27 @@ describe('calculations', () => {
       pausedAt: base + 35 * 60_000,
     });
     expect(getElapsedMinutes(finished, base + 120 * 60_000)).toBe(35);
+  });
+
+  it('allows reusing phone IDs after previous holder finishes and aggregates phone sessions', () => {
+    const prevHolder = makeWorker('2064', 'ام ابراهيم', [81, 87, 81], {
+      isFinished: true,
+      pausedAt: 1_700_005_000_000,
+    });
+    const nextHolder = makeWorker('٢٠٦٤', 'عم عطوه', [66], {
+      isFinished: false,
+    });
+
+    // Finished holder does not conflict when handing over
+    expect(findActivePhoneConflict([prevHolder], '2064')).toBeUndefined();
+    expect(findFinishedPhoneHolders([prevHolder], '2064')).toEqual([prevHolder]);
+
+    // Active holder IS detected as conflict (even with Arabic digits)
+    expect(findActivePhoneConflict([prevHolder, nextHolder], '2064')?.name).toBe('عم عطوه');
+    expect(findActivePhoneConflict([prevHolder, nextHolder], '2064', nextHolder.id)).toBeUndefined();
+
+    // Cross-worker session aggregation for OCR duplicate checks
+    const allSessions = getSessionsForPhoneId([prevHolder, nextHolder], '2064');
+    expect(allSessions.map((s) => s.minutes)).toEqual([81, 87, 81, 66]);
   });
 });
