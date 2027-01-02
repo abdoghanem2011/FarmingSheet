@@ -48,6 +48,14 @@ export function WorkerCard({
   let timerClass = 'bg-slate-100 text-slate-600';
   if (worker.isFinished) {
     timerClass = 'bg-slate-200 text-slate-700';
+  } else if (isLoggedThisRound) {
+    if (elapsed >= 100) {
+      timerClass = 'bg-red-100 text-red-700 ring-1 ring-red-300';
+    } else if (elapsed >= 80) {
+      timerClass = 'bg-amber-100 text-amber-800 ring-1 ring-amber-300';
+    } else {
+      timerClass = 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300';
+    }
   } else if (elapsed >= 100) {
     timerClass = 'bg-red-100 text-red-700 ring-1 ring-red-200';
   } else if (elapsed >= 80) {
@@ -59,7 +67,7 @@ export function WorkerCard({
   return (
     <div
       className={`relative flex flex-col justify-between rounded-2xl border border-slate-200 border-s-4 ${accent.border} bg-white p-3 shadow-sm transition active:scale-[0.98] ${
-        isLoggedThisRound ? 'opacity-65 bg-slate-50/90' : ''
+        isLoggedThisRound ? 'opacity-85 bg-slate-50/90' : ''
       } ${sortMode === 'payout' && worker.isPaid ? 'border-emerald-300 bg-emerald-50/40' : ''}`}
     >
       <button
@@ -67,7 +75,7 @@ export function WorkerCard({
         onClick={() => onOpen(worker.id)}
         className="flex flex-1 flex-col text-start focus:outline-none"
       >
-        {/* Top Row: Phone ID + Timer / Check */}
+        {/* Top Row: Phone ID + Live Timer */}
         <div className="flex w-full items-start justify-between gap-1.5">
           <div
             dir="ltr"
@@ -80,28 +88,26 @@ export function WorkerCard({
           </div>
 
           <div className="flex shrink-0 flex-col items-end gap-1">
-            {isLoggedThisRound ? (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                <CheckCircle2 className="h-3 w-3" />
-                <span>{t.done}</span>
-              </span>
-            ) : (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${timerClass}`}
-              >
-                {worker.isFinished ? (
-                  <>
-                    <Pause className="h-3 w-3" />
-                    <span>{t.finished}</span>
-                  </>
-                ) : (
-                  <>
-                    <Clock className="h-3 w-3" />
-                    <span>{elapsed === 0 ? t.justNow : formatMinutesLocalized(elapsed, lang)}</span>
-                  </>
-                )}
-              </span>
-            )}
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${timerClass}`}
+            >
+              {worker.isFinished ? (
+                <>
+                  <Pause className="h-3 w-3" />
+                  <span>{t.finished}</span>
+                </>
+              ) : isLoggedThisRound ? (
+                <>
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>{elapsed === 0 ? t.justNow : formatMinutesLocalized(elapsed, lang)}</span>
+                </>
+              ) : (
+                <>
+                  <Clock className="h-3 w-3" />
+                  <span>{elapsed === 0 ? t.justNow : formatMinutesLocalized(elapsed, lang)}</span>
+                </>
+              )}
+            </span>
           </div>
         </div>
 

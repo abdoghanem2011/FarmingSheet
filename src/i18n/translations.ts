@@ -31,6 +31,11 @@ export interface Translations {
   finishedSection: string;
   markFinished: string;
   resumeWorker: string;
+  finishAllBtn: string;
+  allFinishedBadge: string;
+  finishAllTitle: string;
+  finishAllBody: (count: number) => string;
+  finishAllToast: (count: number) => string;
   handOverPhone: string;
   handOverConflict: (phoneId: string, prevName: string) => string;
   handOverConfirmBtn: (prevName: string) => string;
@@ -216,6 +221,11 @@ export const translations: Record<Language, Translations> = {
     finishedSection: 'انتهى عملهم',
     markFinished: 'إنهاء العمل',
     resumeWorker: 'استئناف',
+    finishAllBtn: 'إنهاء الكل',
+    allFinishedBadge: 'الكل انتهى',
+    finishAllTitle: 'إنهاء عمل جميع العمال؟',
+    finishAllBody: (count) => `سيتم إيقاف العدادات وإنهاء عمل ${count} عمال نشطين.`,
+    finishAllToast: (count) => `تم إنهاء عمل ${count} عمال`,
     handOverPhone: 'تسليم الهاتف',
     handOverConflict: (phoneId, prevName) => `الهاتف ${phoneId} نشط حالياً مع "${prevName}"`,
     handOverConfirmBtn: (prevName) => `إنهاء "${prevName}" وتسليم الهاتف`,
@@ -398,6 +408,11 @@ export const translations: Record<Language, Translations> = {
     finishedSection: 'Finished Shift',
     markFinished: 'Finish Shift',
     resumeWorker: 'Resume',
+    finishAllBtn: 'Finish All',
+    allFinishedBadge: 'All Finished',
+    finishAllTitle: 'Finish shift for all workers?',
+    finishAllBody: (count) => `This will stop timers and mark ${count} active workers as finished.`,
+    finishAllToast: (count) => `Marked ${count} workers as finished`,
     handOverPhone: 'Hand Over Phone',
     handOverConflict: (phoneId, prevName) => `Phone ${phoneId} is currently active with "${prevName}"`,
     handOverConfirmBtn: (prevName) => `Finish "${prevName}" & Hand Over`,

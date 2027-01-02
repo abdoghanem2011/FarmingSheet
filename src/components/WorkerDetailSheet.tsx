@@ -138,7 +138,6 @@ export function WorkerDetailSheet({
     } else {
       onAddSession(worker.id, enteredMins);
       setKeypad(clearKeypad());
-      onClose();
     }
   }
 
@@ -356,7 +355,7 @@ export function WorkerDetailSheet({
                 t={t}
                 onAddSessions={(detected) => {
                   onAddSessionsBatch(worker.id, detected);
-                  onClose();
+                  setActiveTab('keypad');
                 }}
               />
             )

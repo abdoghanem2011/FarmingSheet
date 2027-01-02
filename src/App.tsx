@@ -52,6 +52,7 @@ export function App() {
   const [prefillPhoneId, setPrefillPhoneId] = useState('');
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isSheetsOpen, setIsSheetsOpen] = useState(false);
+  const [isFinishAllConfirmOpen, setIsFinishAllConfirmOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const toastTimerRef = useRef<number | null>(null);
@@ -147,6 +148,11 @@ export function App() {
     if (!activeSheet || !activeWorker) return [];
     return getSessionsForPhoneId(activeSheet.workers, activeWorker.phoneId);
   }, [activeSheet, activeWorker]);
+
+  const activeWorkersCount = useMemo(() => {
+    if (!activeSheet) return 0;
+    return activeSheet.workers.filter((w) => !w.isFinished).length;
+  }, [activeSheet]);
 
   // Reset selected group filter if it becomes empty
   useEffect(() => {
@@ -476,6 +482,38 @@ export function App() {
     showToast(t.nextRoundToast(nextRound));
   }
 
+  function handleFinishAllWorkers() {
+    if (!activeSheet) return;
+    const activeToFinish = activeSheet.workers.filter((w) => !w.isFinished);
+    if (activeToFinish.length === 0) {
+      setIsFinishAllConfirmOpen(false);
+      return;
+    }
+    const snapshot = new Map(
+      activeToFinish.map((w) => [w.id, { isFinished: w.isFinished, pausedAt: w.pausedAt }]),
+    );
+    const timestamp = Date.now();
+
+    mutateActiveSheet((s) => ({
+      ...s,
+      workers: s.workers.map((w) =>
+        w.isFinished ? w : { ...w, isFinished: true, pausedAt: timestamp },
+      ),
+    }));
+    setNow(timestamp);
+    setIsFinishAllConfirmOpen(false);
+
+    showToast(t.finishAllToast(activeToFinish.length), () => {
+      mutateActiveSheet((s) => ({
+        ...s,
+        workers: s.workers.map((w) => {
+          const prev = snapshot.get(w.id);
+          return prev ? { ...w, isFinished: prev.isFinished, pausedAt: prev.pausedAt } : w;
+        }),
+      }));
+    });
+  }
+
   function handleCreateSheet(params: { title: string; date: string; hourlyRate: number }) {
     const newSheet = createNewSheet(params);
     setSheets((prev) => [newSheet, ...prev]);
@@ -552,12 +590,14 @@ export function App() {
       <TopHeader
         sheet={activeSheet}
         totals={totals}
+        activeWorkersCount={activeWorkersCount}
         lang={settings.language}
         t={t}
         onToggleLanguage={handleToggleLanguage}
         onOpenSheets={() => setIsSheetsOpen(true)}
         onOpenExport={() => setIsExportOpen(true)}
         onNextRound={handleNextRound}
+        onRequestFinishAll={() => setIsFinishAllConfirmOpen(true)}
       />
 
       <FilterBar
@@ -677,6 +717,41 @@ export function App() {
       />
 
       <UndoToast toast={toast} t={t} onDismiss={dismissToast} />
+
+      {isFinishAllConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[1px]"
+          onClick={() => setIsFinishAllConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="text-base font-extrabold text-slate-900">{t.finishAllTitle}</h2>
+              <p className="text-sm font-medium text-slate-600">
+                {t.finishAllBody(activeWorkersCount)}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsFinishAllConfirmOpen(false)}
+                className="h-11 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={handleFinishAllWorkers}
+                className="h-11 rounded-xl bg-emerald-600 text-sm font-extrabold text-white transition active:scale-95 hover:bg-emerald-700"
+              >
+                {t.confirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

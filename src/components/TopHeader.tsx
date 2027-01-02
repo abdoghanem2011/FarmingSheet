@@ -1,4 +1,4 @@
-import { ChevronDown, Languages, RotateCw, Share, Users } from 'lucide-react';
+import { CheckCheck, ChevronDown, Languages, RotateCw, Share, Users } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { Language, Sheet } from '../types/models';
 import { formatHours, type SheetTotals } from '../utils/calculations';
@@ -6,23 +6,27 @@ import { formatHours, type SheetTotals } from '../utils/calculations';
 interface TopHeaderProps {
   sheet: Sheet;
   totals: SheetTotals;
+  activeWorkersCount: number;
   lang: Language;
   t: Translations;
   onToggleLanguage: () => void;
   onOpenSheets: () => void;
   onOpenExport: () => void;
   onNextRound: () => void;
+  onRequestFinishAll: () => void;
 }
 
 export function TopHeader({
   sheet,
   totals,
+  activeWorkersCount,
   lang,
   t,
   onToggleLanguage,
   onOpenSheets,
   onOpenExport,
   onNextRound,
+  onRequestFinishAll,
 }: TopHeaderProps) {
   return (
     <header className="sticky top-0 z-30 bg-emerald-700 text-white shadow-md safe-top">
@@ -99,16 +103,35 @@ export function TopHeader({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onNextRound}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-amber-400 px-3 text-xs font-extrabold text-slate-900 shadow-sm transition active:scale-95 hover:bg-amber-300"
-          >
-            <RotateCw className="h-3.5 w-3.5" />
-            <span className="tabular-nums">
-              {t.round} {sheet.currentRound}
-            </span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {totals.workerCount > 0 &&
+              (activeWorkersCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={onRequestFinishAll}
+                  className="flex h-9 items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-900/70 px-2.5 text-[11px] font-extrabold text-emerald-50 transition active:scale-95 hover:bg-emerald-900"
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  <span>{t.finishAllBtn}</span>
+                </button>
+              ) : (
+                <span className="inline-flex h-9 items-center gap-1 rounded-full bg-emerald-500/30 px-2.5 text-[11px] font-extrabold text-emerald-100">
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  <span>{t.allFinishedBadge}</span>
+                </span>
+              ))}
+
+            <button
+              type="button"
+              onClick={onNextRound}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-amber-400 px-3 text-xs font-extrabold text-slate-900 shadow-sm transition active:scale-95 hover:bg-amber-300"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              <span className="tabular-nums">
+                {t.round} {sheet.currentRound}
+              </span>
+            </button>
+          </div>
         </div>
 
         {totals.paidCount > 0 && (
