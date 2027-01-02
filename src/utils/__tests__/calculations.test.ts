@@ -58,7 +58,7 @@ describe('calculations', () => {
     expect(formatHours(getWorkerHours(321))).toBe('5.4');
     expect(getWorkerAmountRounded(321, 30)).toBe(161);
 
-    // Full sheet totals from السيد.xlsx: 5911m -> 98.5h, 2956 EGP
+    // Full sheet totals from السيد.xlsx: 5911m -> 98.5h, sum of individual rounded payouts = 2959 EGP
     const workers = [
       sabah,
       fatma,
@@ -96,11 +96,11 @@ describe('calculations', () => {
     const totals = getSheetTotals(sheet);
     expect(totals.totalMinutes).toBe(5911);
     expect(formatHours(totals.totalHours)).toBe('98.5');
-    expect(totals.totalAmount).toBe(2956);
+    expect(totals.totalAmount).toBe(2959);
     expect(totals.workerCount).toBe(20);
   });
 
-  it('tracks paid and remaining amounts accurately', () => {
+  it('tracks paid and remaining amounts accurately so Paid + Unpaid === Total', () => {
     const sheet: Sheet = {
       id: 's',
       title: 't',
@@ -108,17 +108,20 @@ describe('calculations', () => {
       hourlyRate: 30,
       currentRound: 1,
       workers: [
-        makeWorker('2001', 'A', [60], { isPaid: true }),
-        makeWorker('2002', 'B', [90], { isPaid: false }),
+        makeWorker('2055', 'ام محمد', [93, 22], { isPaid: true }), // 115m -> 57.5 -> 58
+        makeWorker('663', 'علي', [73, 12, 11], { isPaid: false }), // 96m -> 48
+        makeWorker('6936', 'فتحي', [63, 85], { isPaid: false }), // 148m -> 74
+        makeWorker('666', 'سامح', [23], { isPaid: false }), // 23m -> 11.5 -> 12
       ],
       createdAt: 0,
       updatedAt: 0,
     };
     const totals = getSheetTotals(sheet);
     expect(totals.paidCount).toBe(1);
-    expect(totals.paidAmount).toBe(30);
-    expect(totals.remainingAmount).toBe(45);
-    expect(totals.totalAmount).toBe(75);
+    expect(totals.paidAmount).toBe(58);
+    expect(totals.remainingAmount).toBe(134);
+    expect(totals.totalAmount).toBe(192);
+    expect(totals.paidAmount + totals.remainingAmount).toBe(totals.totalAmount);
   });
 
   it('formats short durations', () => {

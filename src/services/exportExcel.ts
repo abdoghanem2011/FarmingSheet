@@ -296,7 +296,10 @@ export async function buildExcelWorkbook(
   if (hasSummaryCols) {
     const totalMinutesAll = sortedWorkers.reduce((acc, w) => acc + getWorkerTotalMinutes(w), 0);
     const totalHoursAll = totalMinutesAll / 60;
-    const totalAmountAll = Math.round(totalHoursAll * sheet.hourlyRate);
+    const totalAmountAll = sortedWorkers.reduce(
+      (acc, w) => acc + getWorkerAmountRounded(getWorkerTotalMinutes(w), sheet.hourlyRate),
+      0,
+    );
 
     const amountSummaryCell = ws.getRow(2).getCell(summaryStartCol);
     const hoursSummaryCell = ws.getRow(2).getCell(summaryStartCol + 1);
@@ -307,21 +310,18 @@ export async function buildExcelWorkbook(
         formula: `SUM(${hLetter}${firstDataRow}:${hLetter}${lastDataRow})`,
         result: Number(totalHoursAll.toFixed(4)),
       };
-      const sumHoursLetter = getColumnLetter(summaryStartCol + 1);
-      amountSummaryCell.value = {
-        formula: `ROUND(${sumHoursLetter}2*${sheet.hourlyRate},0)`,
-        result: totalAmountAll,
-      };
-    } else if (sortedWorkers.length > 0 && amountColIdx > 0) {
+    } else {
+      hoursSummaryCell.value = Number(totalHoursAll.toFixed(4));
+    }
+
+    if (sortedWorkers.length > 0 && amountColIdx > 0) {
       const aLetter = getColumnLetter(amountColIdx);
       amountSummaryCell.value = {
         formula: `SUM(${aLetter}${firstDataRow}:${aLetter}${lastDataRow})`,
         result: totalAmountAll,
       };
-      hoursSummaryCell.value = Number(totalHoursAll.toFixed(4));
     } else {
       amountSummaryCell.value = totalAmountAll;
-      hoursSummaryCell.value = Number(totalHoursAll.toFixed(4));
     }
 
     amountSummaryCell.numFmt = '0';

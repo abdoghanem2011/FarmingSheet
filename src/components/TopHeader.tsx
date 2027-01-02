@@ -1,4 +1,4 @@
-import { ChevronDown, Download, Languages, RotateCw, Users } from 'lucide-react';
+import { ChevronDown, Languages, RotateCw, Share, Users } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { Language, Sheet } from '../types/models';
 import { formatHours, type SheetTotals } from '../utils/calculations';
@@ -58,7 +58,7 @@ export function TopHeader({
             onClick={onOpenExport}
             className="flex h-10 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-extrabold text-emerald-800 shadow-sm transition active:scale-95 hover:bg-emerald-50"
           >
-            <Download className="h-4 w-4" />
+            <Share className="h-4 w-4" />
             <span>{t.exportBtn}</span>
           </button>
         </div>

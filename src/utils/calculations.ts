@@ -51,7 +51,8 @@ export function formatHours(hours: number): string {
  * Matches the Excel formula: `=ROUND((minutes / 60) * hourlyRate, 0)`.
  */
 export function getWorkerAmountRounded(totalMinutes: number, hourlyRate: number): number {
-  return Math.round((totalMinutes / 60) * hourlyRate);
+  // Multiply before dividing to avoid IEEE-754 .49999999999999 drift (e.g. 247/60*30 = 123.49999999999999)
+  return Math.round((totalMinutes * hourlyRate) / 60);
 }
 
 export interface SheetTotals {
@@ -84,7 +85,8 @@ export function getSheetTotals(sheet: Sheet): SheetTotals {
   }
 
   const totalHours = totalMinutes / 60;
-  const totalAmount = Math.round(totalHours * sheet.hourlyRate);
+  // Total payout equals the sum of each worker's rounded cash payout so Paid + Unpaid === Total
+  const totalAmount = paidAmount + remainingAmount;
 
   return {
     totalMinutes,

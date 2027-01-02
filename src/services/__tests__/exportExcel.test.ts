@@ -75,6 +75,10 @@ describe('exportExcel', () => {
     const amtCell = ws.getRow(2).getCell(6).value as { formula?: string; result?: number };
     expect(amtCell.formula).toBe('ROUND(E2*30,0)');
     expect(amtCell.result).toBe(30);
+    // Side summary Total Payout cell should sum rounded worker amounts (30 + 69 = 99)
+    const summaryAmtCell = ws.getRow(2).getCell(8).value as { formula?: string; result?: number };
+    expect(summaryAmtCell.formula).toBe('SUM(F2:F3)');
+    expect(summaryAmtCell.result).toBe(99);
     // Buffer serializes cleanly
     const buf = await wb.xlsx.writeBuffer();
     expect(buf.byteLength).toBeGreaterThan(1000);

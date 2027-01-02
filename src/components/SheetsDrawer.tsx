@@ -367,7 +367,7 @@ export function SheetsDrawer({
                     onClick={handleExportJson}
                     className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
                   >
-                    <Download className="h-4 w-4" />
+                    <Upload className="h-4 w-4" />
                     <span>{t.exportJsonBtn}</span>
                   </button>
 
@@ -376,7 +376,7 @@ export function SheetsDrawer({
                     onClick={() => fileInputRef.current?.click()}
                     className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
                   >
-                    <Upload className="h-4 w-4" />
+                    <Download className="h-4 w-4" />
                     <span>{t.importJsonBtn}</span>
                   </button>
                   <input
